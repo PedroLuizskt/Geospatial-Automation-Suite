@@ -1,0 +1,154 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "geospatial-automation-suite"
+version = "2.0.0.dev0"
+description = "Automated geospatial characterization of Brazilian territorial units: regions, states, municipalities and CAR rural properties."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Pedro Luiz Rodrigues Vaz de Melo" }]
+requires-python = ">=3.11"
+keywords = [
+  "gis",
+  "remote-sensing",
+  "google-earth-engine",
+  "mapbiomas",
+  "ibge",
+  "sicar",
+  "rural-environmental-registry",
+  "brazil",
+]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Science/Research",
+  "Natural Language :: English",
+  "Natural Language :: Portuguese (Brazilian)",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Scientific/Engineering :: GIS",
+  "Typing :: Typed",
+]
+dependencies = [
+  "httpx>=0.27",
+  "typer>=0.15",
+]
+
+[project.optional-dependencies]
+# Google Earth Engine client (analyses from Phase 5 on; endpoint probe with --ee).
+ee = [
+  "earthengine-api>=1.4",
+]
+# Development toolchain. Linters are pinned so local runs, pre-commit and CI agree.
+dev = [
+  "defusedxml>=0.7",
+  "mypy==2.4.1",
+  "nox>=2025.2.9",
+  "pre-commit>=4.0",
+  "pytest>=8.3",
+  "pytest-cov>=6.0",
+  "ruff==0.17.6",
+  "types-defusedxml>=0.7",
+]
+
+[project.urls]
+Homepage = "https://github.com/PedroLuizskt/Geospatial-Automation-Suite"
+Repository = "https://github.com/PedroLuizskt/Geospatial-Automation-Suite"
+Issues = "https://github.com/PedroLuizskt/Geospatial-Automation-Suite/issues"
+
+[project.scripts]
+geosuite = "geosuite.cli:app"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+geosuite = ["py.typed"]
+
+# ---------------------------------------------------------------------------
+# Ruff: linter and formatter
+# ---------------------------------------------------------------------------
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["legacy"]
+
+[tool.ruff.lint]
+select = [
+  "E",    # pycodestyle errors
+  "W",    # pycodestyle warnings
+  "F",    # pyflakes
+  "I",    # isort
+  "N",    # pep8-naming
+  "D",    # pydocstyle (Google convention below)
+  "UP",   # pyupgrade
+  "B",    # flake8-bugbear
+  "C4",   # flake8-comprehensions
+  "SIM",  # flake8-simplify
+  "PTH",  # prefer pathlib
+  "PL",   # pylint
+  "PT",   # flake8-pytest-style
+  "RET",  # flake8-return
+  "ARG",  # unused arguments
+  "S",    # flake8-bandit (security)
+  "T20",  # no print() in library code
+  "RUF",  # ruff-specific rules
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["D", "S101", "PLR2004"]
+"scripts/**/*.py" = ["T201"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.format]
+docstring-code-format = true
+
+# ---------------------------------------------------------------------------
+# mypy: static typing (strict from day one)
+# ---------------------------------------------------------------------------
+[tool.mypy]
+python_version = "3.11"
+strict = true
+warn_unreachable = true
+pretty = true
+files = ["src", "tests", "scripts", "noxfile.py"]
+exclude = ["^legacy/"]
+
+[[tool.mypy.overrides]]
+module = ["ee", "ee.*"]
+ignore_missing_imports = true
+
+# ---------------------------------------------------------------------------
+# pytest and coverage
+# ---------------------------------------------------------------------------
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers", "--strict-config", "--import-mode=importlib"]
+xfail_strict = true
+filterwarnings = ["error"]
+markers = [
+  "integration: needs network access to external services (skipped unless --run-integration)",
+  "ee: needs Google Earth Engine credentials (skipped unless --run-ee)",
+]
+
+[tool.coverage.run]
+branch = true
+source = ["geosuite"]
+
+[tool.coverage.report]
+fail_under = 85
+show_missing = true
+exclude_also = [
+  "if TYPE_CHECKING:",
+  "raise NotImplementedError",
+  "@overload",
+]
