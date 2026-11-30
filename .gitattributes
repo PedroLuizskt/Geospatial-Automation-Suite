@@ -1,0 +1,22 @@
+# Normalize text to LF in the repository and in every checkout (Windows included),
+# so ruff, pre-commit and CI see the same bytes everywhere.
+* text=auto eol=lf
+
+# Windows-only scripts keep CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary assets.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.pdf binary
+*.zip binary
+*.parquet binary
+*.gpkg binary
+*.tif binary
+
+# Keep the frozen legacy code out of GitHub's language statistics.
+legacy/** linguist-vendored
