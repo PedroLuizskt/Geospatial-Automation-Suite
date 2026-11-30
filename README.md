@@ -1,153 +1,99 @@
-# Geospatial-Automation-Suite
+# Geospatial Automation Suite
 
-A [Python](https://www.python.org/) pipeline suite for on-demand territorial intelligence. Automates complex environmental analyses (CAR, Biomes, Soils, Hydro) integrating local ([GeoPandas](https://geopandas.org/), [Rasterio](https://rasterio.readthedocs.io/en/stable/)) and cloud ([Google Earth Engine](https://earthengine.google.com/)) processing to generate PDF reports, turning hours of manual work into minutes.
+[![CI](https://github.com/PedroLuizskt/Geospatial-Automation-Suite/actions/workflows/ci.yml/badge.svg)](https://github.com/PedroLuizskt/Geospatial-Automation-Suite/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-3776AB)](pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
+[![Checked with mypy](https://www.mypy-lang.org/static/mypy_badge.svg)](https://mypy-lang.org/)
+[![pre-commit](https://img.shields.io/badge/pre--commit-enabled-brightgreen?logo=pre-commit)](https://github.com/pre-commit/pre-commit)
 
-The Portuguese `README.md` is available at [README.pt-br.md](https://www.google.com/search?q=README.pt-br.md).
+Automated geospatial characterization of Brazilian territorial units (regions, states, municipalities and CAR rural properties): maps, area tables and technical PDF dossiers built from public APIs and Google Earth Engine.
 
------
+[Leia em português](README.pt-BR.md)
 
-##  Objective & Solution
+> **Status: v2 rebuild in progress.** The original pipeline scripts (v1, written during an internship) are being rebuilt as an installable, typed and tested Python package, `geosuite`. The v1 code is frozen in [`legacy/`](legacy/) and its example reports are attached to the [v1.0.0 release](https://github.com/PedroLuizskt/Geospatial-Automation-Suite/releases/tag/v1.0.0). Progress is tracked phase by phase in the roadmap below.
 
-**The Problem:** In many environmental and governmental institutions, the generation of technical reports and situational maps is a manual, repetitive, and slow process, requiring analysts to spend hours or days processing data for a single rural property or municipality.
+## Why v2
 
-**The Solution:** This repository contains a suite of modular data pipelines that transform this entire workflow into an automated, scalable system. It functions as a "solution factory" that ingests raw geospatial data and outputs professional-grade PDF dossiers, complete with high-quality maps and statistical tables.
+The v1 scripts proved the idea, turning days of manual GIS work into minutes, but each analysis was a standalone script that depended on manually downloaded files and hard-coded local paths. v2 keeps the same products and changes how they are built:
 
------
+- **API-first data access.** IBGE Localidades and Malhas, IBGE and ANA geoservices, SICAR and Earth Engine collections replace the manual downloads, with an optional local cache.
+- **Clean architecture.** A typed domain model (regions, states, municipalities, rural properties and custom areas of interest), analyses that depend only on interfaces, and data adapters at the edges.
+- **Correct areas.** Areas are computed in an equal-area projection (SIRGAS 2000 / Brazil Albers) or with `ee.Image.pixelArea()` on Earth Engine, never from nominal pixel sizes.
+- **Quality gates.** Ruff, strict mypy, pytest with Earth Engine mocks, and GitHub Actions on Linux and Windows.
 
-##  Key Features & Analyses
+## Roadmap
 
-The suite is composed of independent, configurable pipelines that can be run for any Area of Interest (AOI).
+| Phase | Scope | Status |
+| --- | --- | --- |
+| 0 | Audit of v1 and roadmap | Done |
+| 1 | Repository foundation: packaging, tooling and CI | In progress |
+| 2 | Domain model and pure core (CRS, areas, Legal Reserve rules) | Planned |
+| 3 | Territorial units from the IBGE APIs | Planned |
+| 4 | Reusable cartographic layout | Planned |
+| 5 | Earth Engine gateway and MapBiomas land cover | Planned |
+| 6 | Remaining Earth Engine analyses | Planned |
+| 7 | Vector analyses via IBGE WFS and ANA services | Planned |
+| 8 | CAR (SICAR) property and municipal dossiers | Planned |
+| 9 | Orchestration, integrated dossier and final CLI | Planned |
+| 10 | Documentation site and v2.0.0 release | Planned |
 
-### CAR (Rural Environmental Registry) Analysis
+## Gallery (v1 outputs)
 
-  * **Municipal Dossier:** Processes the complete SICAR database (attributes and geometries) for a municipality, generating a PDF dossier with statistics for each CAR status.
-  * **Property-Level Characterization:** Performs a detailed analysis of a single rural property, loading all declared layers (APP, Legal Reserve, Consolidated Use, Native Vegetation).
-  * **Automatic Legal Reserve (RL) Balance:** Automatically calculates the RL deficit or surplus by cross-referencing the property with Biome and Legal Amazon boundaries to apply the correct required percentage (20%, 35%, or 80%).
+<table>
+  <tr>
+    <td width="50%"><img src="docs/assets/gallery/legacy_land_cover_mg_1985.png" alt="Land use and land cover of a rural property in Minas Gerais in 1985, from MapBiomas."></td>
+    <td width="50%"><img src="docs/assets/gallery/legacy_land_cover_mg_2024.png" alt="Land use and land cover of the same rural property in Minas Gerais in 2024, from MapBiomas."></td>
+  </tr>
+  <tr>
+    <td>Land use and land cover, 1985 (MapBiomas)</td>
+    <td>Land use and land cover, 2024 (MapBiomas)</td>
+  </tr>
+  <tr>
+    <td><img src="docs/assets/gallery/legacy_car_property_sc.png" alt="CAR rural property in Santa Catarina with native vegetation, consolidated use, permanent preservation areas and Legal Reserve."></td>
+    <td><img src="docs/assets/gallery/legacy_soil_carbon_mt.png" alt="Median soil organic carbon stock from 1985 to 2023 for a rural property in Mato Grosso, from MapBiomas Soil."></td>
+  </tr>
+  <tr>
+    <td>CAR property characterization (APP, Legal Reserve, consolidated use)</td>
+    <td>Soil organic carbon, 0-30 cm (MapBiomas Soil)</td>
+  </tr>
+  <tr>
+    <td><img src="docs/assets/gallery/legacy_ndvi_mt.png" alt="Median NDVI for September 2024 over a rural property in Mato Grosso, from Landsat 9."></td>
+    <td><img src="docs/assets/gallery/legacy_slope_mt.png" alt="Slope map of a rural property in Mato Grosso, derived from NASADEM."></td>
+  </tr>
+  <tr>
+    <td>NDVI, September 2024 median (Landsat 9)</td>
+    <td>Slope (NASADEM)</td>
+  </tr>
+</table>
 
-### Thematic Analysis (Local Processing)
+The complete PDF reports are attached to the [v1.0.0 release](https://github.com/PedroLuizskt/Geospatial-Automation-Suite/releases/tag/v1.0.0).
 
-  * **Soils:** Clips and quantifies IBGE soil classes for the AOI.
-  * **Geomorphology:** Clips and quantifies geomorphological units (IBGE/CPRM).
-  * **Hydrography:** Analyzes the hydrographic network, identifies river springs, and calculates drainage density (km/km²).
-  * **Biomes & Vegetation:** Identifies and quantifies Biomes and Phytophysiognomies.
-  * **Climate:** Processes regional raster data to analyze Mean Annual Precipitation and Land Surface Temperature (LST).
+## Development (v2)
 
-### Cloud Analysis (GEE Integration)
+Requires Python 3.11 or newer.
 
-  * **Land Use & Cover Change:** Multitemporal analysis (1985-2024) using MapBiomas to quantify the evolution of land use.
-  * **Terrain Analysis (GEE):** Computes slope (steepness) from NASADEM DEMs on the fly.
-  * **Soil Carbon (GEE):** Quantifies Soil Organic Carbon (SOC) using MapBiomas Soil assets.
-  * **Forest Classification (GEE):** Classifies forest status (e.g., Primary, Secondary) using NASA/ORNL data.
-  * **Socio-Environmental (GEE):** Analyzes "Tree Proximate People" (TPP) data from FAO to assess population density near forests.
-
------
-
-##  Technology Stack
-
-  * **Core Data Processing:**
-
-      * [Python 3.x](https://www.python.org/)
-      * [GeoPandas](https://geopandas.org/) & [Pandas](https://pandas.pydata.org/): Vector data manipulation and statistical analysis.
-      * [Rasterio](https://rasterio.readthedocs.io/en/stable/) & [Shapely](https://shapely.readthedocs.io/en/stable/): Raster processing, clipping, and masking.
-      * [NumPy](https://numpy.org/): Numerical calculations.
-
-  * **Cloud & Big Data:**
-
-      * [Google Earth Engine (GEE)](https://earthengine.google.com/): Python API for petabyte-scale cloud processing.
-      * [Geemap](https://geemap.org/): Interactive development and data export from GEE.
-
-  * **Data Visualization & Reporting:**
-
-      * [Matplotlib](https://matplotlib.org/): Core engine for creating static maps and charts.
-      * [Contextily](https://contextily.readthedocs.io/en/latest/): Adding web map basemaps.
-      * [Matplotlib-Scalebar](https://github.com/ppinard/matplotlib-scalebar): Cartographic scale bars.
-      * `PdfPages`: Compiling outputs into multi-page PDF dossiers.
-
------
-
-##  Setup & Data
-
-1.  **Clone the repository:**
-
-    ```bash
-    git clone https://github.com/PedroLuizskt/Geospatial-Automation-Suite.git
-    cd Geospatial-Automation-Suite
-    ```
-
-2.  **Install the dependencies:**
-    *(Recommended to create a virtual environment: `python -m venv .venv` and `source .venv/bin/activate`)*
-
-    ```bash
-    pip install -r requirements.txt
-    ```
-
-3.  **Download the Input Data:**
-    The raw geospatial data (shapefiles, GeoTIFFs, etc.) are not in this repository.
-
-      * **Files to test the codes:** [**Download Input Data (Google Drive)**](https://drive.google.com/drive/folders/1X7DmXw88nwcVNRUOHANM8g19bBM2alZI?usp=drive_link)
-
------
-
-##  Running the Pipelines
-
-Each script in the `/pipelines_` folder is a complete, self-contained workflow.
-
-1.  **Configure the Script:** Open any script (e.g., `pipelines_/soil_.py`).
-2.  **Adjust Paths:** At the top of the script, you will find a `@dataclass` named `Config`. Update the paths (`PATH_...`) to point to where you saved the downloaded input data.
-3.  **Run the Script:**
-    ```bash
-    python pipelines_/soil_.py
-    ```
-4.  **Check Results:** The PDF dossier will be saved in your `PATH_EXPORTACAO`.
-
------
-
-## 📁 Project Structure
-
-```
-.
-├── .gitignore               # Ignores unnecessary files (e.g., .venv, __pycache__)
-├── LICENSE                  # MIT License
-├── README.md                # This file (English)
-├── README.pt-br.md          # Portuguese README
-├── requirements.txt         # Python dependencies for 'pip install'
-│
-├── pipelines_/
-│   ├── municipal_rural_property_caracterization.py
-│   ├── rural_property_caracterization.py
-│   ├── soil_.py
-│   ├── geomorphology_.py
-│   ├── hydrography_.py
-│   ├── phytophysiognomies_.py
-│   ├── preciptation_.py
-│   ├── temperature_lst_.py
-│   └── multitemporal_.py
-│
-├── gee_snipets/
-│   ├── forest_classification_2020_V1.py
-│   ├── ndvi_.py
-│   ├── soil_carbon_.py
-│   ├── terrain_analysis.py
-│   └── treeproximatepeople_.py
-│
-└── exemple_outputs/
-    ├── Dossie_CAR_buritizeiro.pdf
-    ├── Relatorio_Carbono_Solo_...pdf
-    ├── Relatorio_Declividade_...pdf
-    └── ... (dozens of other example reports)
+```bash
+git clone https://github.com/PedroLuizskt/Geospatial-Automation-Suite.git
+cd Geospatial-Automation-Suite
+python -m venv .venv
+source .venv/bin/activate          # Windows PowerShell: .\.venv\Scripts\Activate.ps1
+python -m pip install -e ".[dev]"
+pre-commit install
+nox                                # lint, type-check and tests
+geosuite --version
 ```
 
------
+Install the Earth Engine client with `python -m pip install -e ".[ee]"`. The script `python scripts/check_endpoints.py` smoke-checks the external services the data adapters will use. See [CONTRIBUTING.md](CONTRIBUTING.md) for conventions and quality gates.
 
-##  Best Practices Applied
+## Running the v1 scripts
 
-  * **Modular Code:** Each pipeline is self-contained and focused on a single task.
-  * **Configuration Separation:** Uses `@dataclass` to separate paths and parameters (Config) from execution logic (Pipeline), allowing for easy reuse.
-  * **Hybrid Processing:** An architecture that decides when to use local processing (GeoPandas) for small/local data and when to use cloud processing (GEE) for planetary-scale datasets (e.g., MapBiomas, NASADEM).
-  * **Reproducibility:** Generates professional, automated cartographic reports with Matplotlib.
+The v1 pipelines still run as before from `legacy/`. See [legacy/README.md](legacy/README.md).
 
------
+## License
 
-##  Author
+MIT. See [LICENSE](LICENSE).
 
-Developed by **Pedro Luiz**.
+## Author
+
+Pedro Luiz Rodrigues Vaz de Melo, Forest Engineer and Geospatial Data Scientist ([GitHub](https://github.com/PedroLuizskt)).

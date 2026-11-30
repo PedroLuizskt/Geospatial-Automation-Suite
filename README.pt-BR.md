@@ -1,0 +1,99 @@
+# Geospatial Automation Suite
+
+[![CI](https://github.com/PedroLuizskt/Geospatial-Automation-Suite/actions/workflows/ci.yml/badge.svg)](https://github.com/PedroLuizskt/Geospatial-Automation-Suite/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-3776AB)](pyproject.toml)
+[![Licença: MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-green)](LICENSE)
+[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
+[![Checked with mypy](https://www.mypy-lang.org/static/mypy_badge.svg)](https://mypy-lang.org/)
+[![pre-commit](https://img.shields.io/badge/pre--commit-enabled-brightgreen?logo=pre-commit)](https://github.com/pre-commit/pre-commit)
+
+Caracterização geoespacial automatizada de unidades territoriais brasileiras (regiões, estados, municípios e imóveis rurais do CAR): mapas, quadros de áreas e dossiês técnicos em PDF construídos a partir de APIs públicas e do Google Earth Engine.
+
+[Read in English](README.md)
+
+> **Situação: reconstrução da v2 em andamento.** Os scripts originais (v1, escritos durante o estágio) estão sendo reconstruídos como um pacote Python instalável, tipado e testado, o `geosuite`. O código da v1 está congelado em [`legacy/`](legacy/) e os relatórios de exemplo estão anexados à [release v1.0.0](https://github.com/PedroLuizskt/Geospatial-Automation-Suite/releases/tag/v1.0.0). O progresso é acompanhado fase a fase no roadmap abaixo.
+
+## Por que uma v2
+
+Os scripts da v1 provaram a ideia, transformando dias de trabalho manual de SIG em minutos, mas cada análise era um script isolado que dependia de arquivos baixados à mão e de caminhos locais fixos no código. A v2 mantém os mesmos produtos e muda a forma de construí-los:
+
+- **Acesso a dados API-first.** As APIs de Localidades e Malhas do IBGE, os geoserviços do IBGE e da ANA, o SICAR e as coleções do Earth Engine substituem os downloads manuais, com cache local opcional.
+- **Arquitetura limpa.** Modelo de domínio tipado (regiões, estados, municípios, imóveis rurais e áreas de interesse livres), análises que dependem apenas de interfaces e adaptadores de dados nas bordas.
+- **Áreas corretas.** As áreas são calculadas em projeção equivalente (SIRGAS 2000 / Brazil Albers) ou com `ee.Image.pixelArea()` no Earth Engine, nunca a partir do tamanho nominal do pixel.
+- **Gates de qualidade.** Ruff, mypy em modo estrito, pytest com mocks do Earth Engine e GitHub Actions em Linux e Windows.
+
+## Roadmap
+
+| Fase | Escopo | Situação |
+| --- | --- | --- |
+| 0 | Auditoria da v1 e roadmap | Concluída |
+| 1 | Fundação do repositório: empacotamento, ferramentas e CI | Em andamento |
+| 2 | Modelo de domínio e núcleo puro (CRS, áreas, regras de Reserva Legal) | Planejada |
+| 3 | Unidades territoriais pelas APIs do IBGE | Planejada |
+| 4 | Layout cartográfico reutilizável | Planejada |
+| 5 | Gateway do Earth Engine e uso do solo do MapBiomas | Planejada |
+| 6 | Demais análises no Earth Engine | Planejada |
+| 7 | Análises vetoriais via WFS do IBGE e serviços da ANA | Planejada |
+| 8 | Dossiês de imóvel e municipal do CAR (SICAR) | Planejada |
+| 9 | Orquestração, dossiê integrado e CLI final | Planejada |
+| 10 | Site de documentação e release v2.0.0 | Planejada |
+
+## Galeria (saídas da v1)
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/assets/gallery/legacy_land_cover_mg_1985.png" alt="Uso e cobertura do solo de um imóvel rural em Minas Gerais em 1985, a partir do MapBiomas."></td>
+    <td width="50%"><img src="docs/assets/gallery/legacy_land_cover_mg_2024.png" alt="Uso e cobertura do solo do mesmo imóvel rural em Minas Gerais em 2024, a partir do MapBiomas."></td>
+  </tr>
+  <tr>
+    <td>Uso e cobertura do solo, 1985 (MapBiomas)</td>
+    <td>Uso e cobertura do solo, 2024 (MapBiomas)</td>
+  </tr>
+  <tr>
+    <td><img src="docs/assets/gallery/legacy_car_property_sc.png" alt="Imóvel rural do CAR em Santa Catarina com vegetação nativa, uso consolidado, áreas de preservação permanente e Reserva Legal."></td>
+    <td><img src="docs/assets/gallery/legacy_soil_carbon_mt.png" alt="Mediana do estoque de carbono orgânico do solo entre 1985 e 2023 para um imóvel rural em Mato Grosso, a partir do MapBiomas Solo."></td>
+  </tr>
+  <tr>
+    <td>Caracterização de imóvel do CAR (APP, Reserva Legal, uso consolidado)</td>
+    <td>Carbono orgânico do solo, 0-30 cm (MapBiomas Solo)</td>
+  </tr>
+  <tr>
+    <td><img src="docs/assets/gallery/legacy_ndvi_mt.png" alt="Mediana do NDVI em setembro de 2024 sobre um imóvel rural em Mato Grosso, a partir do Landsat 9."></td>
+    <td><img src="docs/assets/gallery/legacy_slope_mt.png" alt="Mapa de declividade de um imóvel rural em Mato Grosso, derivado do NASADEM."></td>
+  </tr>
+  <tr>
+    <td>NDVI, mediana de setembro de 2024 (Landsat 9)</td>
+    <td>Declividade (NASADEM)</td>
+  </tr>
+</table>
+
+Os relatórios completos em PDF estão anexados à [release v1.0.0](https://github.com/PedroLuizskt/Geospatial-Automation-Suite/releases/tag/v1.0.0).
+
+## Desenvolvimento (v2)
+
+Requer Python 3.11 ou mais recente.
+
+```bash
+git clone https://github.com/PedroLuizskt/Geospatial-Automation-Suite.git
+cd Geospatial-Automation-Suite
+python -m venv .venv
+source .venv/bin/activate          # Windows PowerShell: .\.venv\Scripts\Activate.ps1
+python -m pip install -e ".[dev]"
+pre-commit install
+nox                                # lint, checagem de tipos e testes
+geosuite --version
+```
+
+O cliente do Earth Engine é instalado com `python -m pip install -e ".[ee]"`. O script `python scripts/check_endpoints.py` faz um smoke test dos serviços externos que os adaptadores de dados vão usar. Convenções e gates de qualidade estão em [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Executando os scripts da v1
+
+Os pipelines da v1 continuam rodando como antes, a partir de `legacy/`. Veja [legacy/README.md](legacy/README.md).
+
+## Licença
+
+MIT. Veja [LICENSE](LICENSE).
+
+## Autor
+
+Pedro Luiz Rodrigues Vaz de Melo, Engenheiro Florestal e Cientista de Dados Geoespaciais ([GitHub](https://github.com/PedroLuizskt)).
