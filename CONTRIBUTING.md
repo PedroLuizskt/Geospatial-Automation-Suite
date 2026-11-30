@@ -1,0 +1,58 @@
+# Contributing
+
+This project is developed in phases (see the roadmap in the [README](README.md)). Each phase lands as one pull request that passes the same gates locally and in CI.
+
+## Development setup
+
+Python 3.11 or newer.
+
+Windows (PowerShell):
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -e ".[dev]"
+pre-commit install
+```
+
+Linux and macOS:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -e ".[dev]"
+pre-commit install
+```
+
+Optional extras: `.[ee]` installs the Google Earth Engine client.
+
+## Quality gates
+
+| Gate | Command | Rule |
+| --- | --- | --- |
+| Lint and format | `ruff check .` and `ruff format --check .` | No findings |
+| Types | `mypy` | Strict mode over `src`, `tests`, `scripts` and `noxfile.py` |
+| Tests | `pytest --cov` | All green, branch coverage of at least 85% |
+| Everything, as CI runs it | `nox` | Sessions `lint`, `typecheck` and `tests` |
+
+The default test suite never touches the network. Tests marked `integration` (external HTTP services) or `ee` (Google Earth Engine) run only with `pytest --run-integration` or `pytest --run-ee`.
+
+`python scripts/check_endpoints.py` (or `nox -s endpoints`) smoke-checks the external services used by the data adapters. Add `--ee --ee-project <project>` to include the Earth Engine assets.
+
+## Branches and commits
+
+- One branch per roadmap phase, named `phase-N/<slug>`, merged into `main` through a pull request.
+- Commits follow [Conventional Commits](https://www.conventionalcommits.org/). The type and scope stay in English, because the release tooling reads them, and the description is written in Brazilian Portuguese:
+  - `feat(ibge): adiciona cliente de Malhas para regiões, estados e municípios`
+  - `fix(core): corrige área calculada em projeção não equivalente`
+  - `test(ee): adiciona FakeEarthEngineGateway`
+
+## Conventions
+
+- Code, identifiers and docstrings are in English. Docstrings follow the Google style.
+- Log lines use the markers `[INFO]`, `[OK]`, `[AVISO]` and `[ERRO]`.
+- The repository versions code, never data. Rasters, shapefiles, GeoPackages, Parquet and PDFs stay out of git; small hand-made fixtures (under 50 KB) go in `tests/fixtures/`.
+- No emojis in code, comments, logs or documentation.
+- `legacy/` is frozen reference code. Do not edit it.
