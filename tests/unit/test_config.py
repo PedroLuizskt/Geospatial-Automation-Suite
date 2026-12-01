@@ -1,0 +1,92 @@
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from geosuite import config
+from geosuite.exceptions import ConfigurationError
+
+_VARIABLES = ("GEOSUITE_EE_PROJECT", "GEOSUITE_CACHE_DIR", "GEOSUITE_LOG_LEVEL")
+
+
+@pytest.fixture(autouse=True)
+def _isolated_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
+    for name in _VARIABLES:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.chdir(tmp_path)  # no stray .env from the repository
+    config.get_settings.cache_clear()
+    yield
+    config.get_settings.cache_clear()
+
+
+def test_defaults() -> None:
+    settings = config.load_settings()
+    assert settings.ee_project is None
+    assert settings.log_level == "INFO"
+    assert settings.cache_dir == config.default_cache_dir()
+    assert settings.cache_dir.name in {"geosuite", "Cache"}
+
+
+def test_environment_variables_override_defaults(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("GEOSUITE_EE_PROJECT", "  my-gcp-project  ")
+    monkeypatch.setenv("GEOSUITE_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setenv("GEOSUITE_LOG_LEVEL", "debug")
+    settings = config.load_settings()
+    assert settings.ee_project == "my-gcp-project"
+    assert settings.cache_dir == tmp_path / "cache"
+    assert settings.log_level == "DEBUG"
+
+
+def test_dotenv_file_is_read_and_blank_values_fall_back(tmp_path: Path) -> None:
+    (tmp_path / ".env").write_text(
+        "GEOSUITE_EE_PROJECT=\nGEOSUITE_CACHE_DIR=\nGEOSUITE_LOG_LEVEL=warning\n", encoding="utf-8"
+    )
+    settings = config.load_settings()
+    assert settings.ee_project is None
+    assert settings.cache_dir == config.default_cache_dir()
+    assert settings.log_level == "WARNING"
+
+
+def test_environment_wins_over_dotenv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    (tmp_path / ".env").write_text("GEOSUITE_EE_PROJECT=from-file\n", encoding="utf-8")
+    monkeypatch.setenv("GEOSUITE_EE_PROJECT", "from-env")
+    assert config.load_settings().ee_project == "from-env"
+
+
+def test_explicit_overrides_win_and_expand_home() -> None:
+    settings = config.load_settings(ee_project="explicit", cache_dir=Path("~") / "geo-cache")
+    assert settings.ee_project == "explicit"
+    assert settings.cache_dir == Path.home() / "geo-cache"
+    assert config.load_settings(cache_dir="~/other").cache_dir == Path.home() / "other"
+
+
+def test_invalid_value_raises_configuration_error_naming_the_variable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GEOSUITE_LOG_LEVEL", "verbose")
+    with pytest.raises(ConfigurationError, match="GEOSUITE_LOG_LEVEL") as excinfo:
+        config.load_settings()
+    assert excinfo.value.exit_code == 78
+
+
+def test_cache_dir_of_the_wrong_type_is_a_configuration_error() -> None:
+    with pytest.raises(ConfigurationError, match="GEOSUITE_CACHE_DIR"):
+        config.load_settings(cache_dir=None)
+
+
+def test_settings_are_frozen() -> None:
+    settings = config.load_settings()
+    with pytest.raises(ValueError, match="frozen"):
+        settings.log_level = "DEBUG"  # type: ignore[misc]
+
+
+def test_get_settings_is_cached_until_cleared(monkeypatch: pytest.MonkeyPatch) -> None:
+    first = config.get_settings()
+    monkeypatch.setenv("GEOSUITE_EE_PROJECT", "changed")
+    assert config.get_settings() is first
+    config.get_settings.cache_clear()
+    assert config.get_settings().ee_project == "changed"

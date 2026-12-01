@@ -1,0 +1,116 @@
+"""Runtime settings, read from ``GEOSUITE_*`` environment variables and ``.env``.
+
+Precedence, highest first: arguments passed to :class:`Settings`, environment
+variables, the ``.env`` file in the working directory, then the defaults below.
+
+Example:
+    >>> from geosuite.config import load_settings
+    >>> settings = load_settings()
+    >>> settings.cache_dir  # doctest: +SKIP
+    PosixPath('/home/user/.cache/geosuite')
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+from platformdirs import user_cache_path
+from pydantic import Field, ValidationError, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from geosuite.exceptions import ConfigurationError
+from geosuite.log import LogLevel
+
+APP_NAME = "geosuite"
+
+
+def default_cache_dir() -> Path:
+    r"""Return the per-user cache directory of the operating system for ``geosuite``.
+
+    Windows: ``%LOCALAPPDATA%\\geosuite\\Cache``; Linux: ``~/.cache/geosuite``;
+    macOS: ``~/Library/Caches/geosuite``.
+    """
+    return user_cache_path(APP_NAME, appauthor=False)
+
+
+class Settings(BaseSettings):
+    """Validated configuration for one ``geosuite`` run.
+
+    Attributes:
+        ee_project: Google Cloud project registered for Earth Engine. ``None`` until
+            an Earth Engine analysis needs it.
+        cache_dir: Directory for cached downloads and Earth Engine results.
+        log_level: Minimum level written to the console.
+    """
+
+    model_config = SettingsConfigDict(
+        env_prefix="GEOSUITE_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        frozen=True,
+    )
+
+    ee_project: str | None = Field(default=None, description="Earth Engine Cloud project ID")
+    cache_dir: Path = Field(default_factory=default_cache_dir, description="Local cache directory")
+    log_level: LogLevel = Field(default="INFO", description="Console log level")
+
+    @field_validator("ee_project", mode="before")
+    @classmethod
+    def _blank_project_is_none(cls, value: Any) -> Any:
+        """Treat an empty or whitespace-only project (as in ``.env.example``) as unset."""
+        if isinstance(value, str):
+            value = value.strip()
+            return value or None
+        return value
+
+    @field_validator("cache_dir", mode="before")
+    @classmethod
+    def _expand_cache_dir(cls, value: Any) -> Any:
+        """Expand ``~``; an empty value falls back to the OS default."""
+        if isinstance(value, str):
+            if not value.strip():
+                return default_cache_dir()
+            return Path(value.strip()).expanduser()
+        if isinstance(value, Path):
+            return value.expanduser()
+        return value
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def _upper_log_level(cls, value: Any) -> Any:
+        """Accept the level in any letter case (``info``, ``Info``, ``INFO``)."""
+        return value.strip().upper() if isinstance(value, str) else value
+
+
+def load_settings(**overrides: Any) -> Settings:
+    """Build :class:`Settings`, turning validation errors into :class:`ConfigurationError`.
+
+    Args:
+        **overrides: Explicit values that take precedence over the environment.
+
+    Returns:
+        The validated settings.
+
+    Raises:
+        ConfigurationError: If any value is invalid; the message names each field.
+    """
+    try:
+        return Settings(**overrides)
+    except ValidationError as exc:
+        problems = "; ".join(
+            f"GEOSUITE_{'_'.join(str(part) for part in error['loc']).upper()}: {error['msg']}"
+            for error in exc.errors()
+        )
+        raise ConfigurationError(f"Invalid configuration: {problems}") from exc
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Return the process-wide settings, loaded once.
+
+    Call ``get_settings.cache_clear()`` to reload after changing the environment.
+    """
+    return load_settings()
