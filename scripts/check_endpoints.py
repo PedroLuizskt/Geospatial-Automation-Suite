@@ -7,14 +7,20 @@ adapter phase starts: an endpoint marked ``[ERRO]`` is re-planned before its
 phase, and the layer names printed for WFS and ArcGIS services become the
 configuration of the corresponding adapter.
 
+The SICAR servers (``*.car.gov.br``) only complete a TLS handshake with
+legacy parameters that OpenSSL 3 refuses by default; see
+:func:`sicar_tls_context` for the narrow exception made for those hosts.
+
 Usage:
     python scripts/check_endpoints.py
     python scripts/check_endpoints.py --json endpoints_report.json
+    python scripts/check_endpoints.py --ee
     python scripts/check_endpoints.py --ee --ee-project <gcp-project-id>
 
-The Earth Engine project can also come from the ``GEOSUITE_EE_PROJECT``
-environment variable. The exit code is 1 when at least one probe ends in
-``[ERRO]`` and 0 otherwise.
+Without ``--ee-project`` the Earth Engine project is read the way ``geosuite``
+reads it: the ``GEOSUITE_EE_PROJECT`` environment variable, then the ``.env``
+file in the current directory. The exit code is 1 when at least one probe ends
+in ``[ERRO]`` and 0 otherwise.
 """
 
 from __future__ import annotations
@@ -23,7 +29,7 @@ import argparse
 import json
 import os
 import platform
-import re
+import ssl
 import sys
 import time
 import unicodedata
@@ -37,6 +43,7 @@ from types import ModuleType
 from typing import Any, Literal
 from xml.etree.ElementTree import ParseError
 
+import certifi
 import defusedxml.ElementTree as SafeET
 import httpx
 
@@ -60,8 +67,12 @@ JUIZ_DE_FORA_GEOCODE = "3136702"
 MINAS_GERAIS_GEOCODE = "31"
 SUDESTE_REGION_ID = "3"
 GEOJSON = "formato=application/vnd.geo+json"
+XSD_NAMESPACE = "{http://www.w3.org/2001/XMLSchema}"
+MAX_ERROR_CHARS = 240
 
-_DATE_PATTERN = re.compile(r"\b(\d{2})/(\d{2})/(\d{4})\b")
+SICAR_HOSTS = "all://*.car.gov.br"
+"""httpx mount pattern for every SICAR server (GeoServer and the public consultation)."""
+SICAR_REFERENCE_HOST = "geoserver.car.gov.br"
 
 
 class ContentCheckError(Exception):
@@ -141,6 +152,27 @@ def _local_name(tag: str) -> str:
     return tag.rsplit("}", 1)[-1]
 
 
+def _ogc_exception(content: bytes) -> str | None:
+    """Return the message of an OGC exception report, or ``None`` for any other body.
+
+    GeoServer answers bad requests with ``ows:ExceptionReport`` (WFS 1.1/2.0) or
+    ``ServiceExceptionReport`` (WFS 1.0), sometimes with HTTP 200.
+    """
+    try:
+        root = SafeET.fromstring(content)
+    except ParseError:
+        return None
+    if "Exception" not in _local_name(root.tag):
+        return None
+    texts = [
+        " ".join(element.text.split())
+        for element in root.iter()
+        if element.text and _local_name(element.tag) in {"ExceptionText", "ServiceException"}
+    ]
+    message = " ".join(text for text in texts if text) or _local_name(root.tag)
+    return message[:MAX_ERROR_CHARS]
+
+
 def _municipality_uf(record: dict[str, Any]) -> str:
     """Extract the state acronym from an IBGE Localidades municipality record.
 
@@ -211,6 +243,9 @@ def wfs_feature_types(*keywords: str) -> Inspector:
     folded_keywords = tuple(_fold(keyword) for keyword in keywords)
 
     def inspect(response: httpx.Response) -> str:
+        exception = _ogc_exception(response.content)
+        if exception is not None:
+            raise ContentCheckError(exception)
         root = SafeET.fromstring(response.content)
         names: list[str] = []
         for element in root.iter():
@@ -276,19 +311,35 @@ def arcgis_services(keyword: str) -> Inspector:
     return inspect
 
 
-def inspect_release_dates(response: httpx.Response) -> str:
-    """Find the SICAR per-state release dates (dd/mm/yyyy) on the download page."""
-    dates = sorted(
-        {
-            datetime(int(y), int(m), int(d), tzinfo=UTC)
-            for d, m, y in _DATE_PATTERN.findall(response.text)
-        }
-    )
-    if not dates:
-        raise ContentCheckError("no dd/mm/yyyy release date found on the page")
+def inspect_wfs_schema(response: httpx.Response) -> str:
+    """List the attributes of a WFS ``DescribeFeatureType`` response.
+
+    The geometry attribute (a GML property type) is reported apart because its
+    name changes between services (``geo_area_imovel`` on SICAR, ``the_geom``
+    on most GeoServers) and the adapters must reference it by name.
+    """
+    exception = _ogc_exception(response.content)
+    if exception is not None:
+        raise ContentCheckError(exception)
+    root = SafeET.fromstring(response.content)
+    if root.tag != f"{XSD_NAMESPACE}schema":
+        raise ContentCheckError(f"expected an XML Schema, got <{_local_name(root.tag)}>")
+    attributes = [
+        element
+        for sequence in root.iter(f"{XSD_NAMESPACE}sequence")
+        for element in sequence
+        if element.tag == f"{XSD_NAMESPACE}element" and element.get("name")
+    ]
+    if not attributes:
+        raise ContentCheckError("the schema declares no attributes")
+    names = [str(element.get("name")) for element in attributes]
+    geometry = [
+        str(element.get("name"))
+        for element in attributes
+        if str(element.get("type", "")).startswith("gml:")
+    ]
     return (
-        f"{len(dates)} distinct release date(s), "
-        f"oldest {dates[0]:%d/%m/%Y}, latest {dates[-1]:%d/%m/%Y}"
+        f"{len(names)} attribute(s): {', '.join(names)}; geometry: {', '.join(geometry) or 'none'}"
     )
 
 
@@ -377,22 +428,56 @@ HTTP_PROBES: tuple[Probe, ...] = (
         url="https://portal1.snirh.gov.br/arcgis/rest/services/SPR?f=pjson",
         inspect=arcgis_services("BHO"),
     ),
+    # SICAR property perimeters: one layer per UF (sicar:sicar_imoveis_<uf>). The
+    # workspace path is required: the global /geoserver/ows lists no layer at all.
     Probe(
         key="sicar_geoserver_wfs",
         phase=8,
-        service="SICAR GeoServer WFS",
+        service="SICAR GeoServer WFS (perimeters)",
         url=(
-            "https://geoserver.car.gov.br/geoserver/ows"
+            "https://geoserver.car.gov.br/geoserver/sicar/ows"
             "?service=WFS&version=2.0.0&request=GetCapabilities"
         ),
-        inspect=wfs_feature_types("imovel", "app", "reserva", "veget"),
+        inspect=wfs_feature_types("sicar_imoveis"),
     ),
     Probe(
-        key="sicar_release_dates",
+        key="sicar_property_schema",
         phase=8,
-        service="SICAR consulta publica",
-        url="https://consultapublica.car.gov.br/publico/estados/downloads",
-        inspect=inspect_release_dates,
+        service="SICAR GeoServer WFS (perimeters)",
+        url=(
+            "https://geoserver.car.gov.br/geoserver/sicar/ows?service=WFS&version=1.1.0"
+            "&request=DescribeFeatureType&typeName=sicar:sicar_imoveis_mg"
+        ),
+        inspect=inspect_wfs_schema,
+    ),
+    # The public consultation moved to consulta.car.gov.br on 2026-05-06; the old
+    # consultapublica.car.gov.br host (state zips behind a captcha) stopped resolving.
+    Probe(
+        key="sicar_consulta_portal",
+        phase=8,
+        service="SICAR consulta publica (2026)",
+        url="https://consulta.car.gov.br/",
+        inspect=inspect_reachable,
+    ),
+    Probe(
+        key="sicar_consulta_themes_wfs",
+        phase=8,
+        service="SICAR consulta publica WFS (themes)",
+        url=(
+            "https://consulta.car.gov.br/geoserver/consulta_publica/ows"
+            "?service=WFS&version=2.0.0&request=GetCapabilities"
+        ),
+        inspect=wfs_feature_types("arl_", "app_", "vegetacao_nativa", "area_consolidada"),
+    ),
+    Probe(
+        key="sicar_consulta_theme_schema",
+        phase=8,
+        service="SICAR consulta publica WFS (themes)",
+        url=(
+            "https://consulta.car.gov.br/geoserver/ows?service=WFS&version=1.0.0"
+            "&request=DescribeFeatureType&typeName=consulta_publica:arl_proposta"
+        ),
+        inspect=inspect_wfs_schema,
     ),
     Probe(
         key="source_coop_car_area_imovel",
@@ -423,6 +508,87 @@ EE_TARGETS: tuple[EeTarget, ...] = (
     EeTarget("ee_cloud_score_plus", 6, "GOOGLE/CLOUD_SCORE_PLUS/V1/S2_HARMONIZED"),
     EeTarget("ee_landsat9_l2", 6, "LANDSAT/LC09/C02/T1_L2"),
 )
+
+
+# ---------------------------------------------------------------------------
+# HTTP client
+# ---------------------------------------------------------------------------
+def sicar_tls_context() -> ssl.SSLContext:
+    """Build the TLS context used only for the SICAR servers (``*.car.gov.br``).
+
+    Their Java/Tomcat stack negotiates TLS 1.2 with RSA key exchange or small
+    Diffie-Hellman parameters. Python's default context refuses both (OpenSSL 3
+    security level 2), and the handshake ends in ``SSLV3_ALERT_HANDSHAKE_FAILURE``.
+    This context accepts them by lowering the security level to 1 and pinning
+    TLS 1.2, the same profile the SICAR client library uses. Certificate chain
+    and hostname verification stay on, against the CA bundle httpx uses by
+    default (certifi).
+
+    Returns:
+        A verifying client context for TLS 1.2 with the OpenSSL default ciphers
+        at security level 1.
+    """
+    context = ssl.create_default_context(cafile=certifi.where())
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.maximum_version = ssl.TLSVersion.TLSv1_2
+    context.set_ciphers("DEFAULT@SECLEVEL=1")
+    return context
+
+
+def sicar_proxy() -> str | None:
+    """Return the proxy the SICAR transport must use, read like httpx reads it.
+
+    A transport mounted explicitly does not inherit the client's environment
+    proxy, so it is looked up here: ``HTTPS_PROXY`` or ``ALL_PROXY``, unless
+    ``NO_PROXY`` excludes the SICAR hosts.
+
+    Returns:
+        The proxy URL, or ``None`` for a direct connection.
+    """
+    if _no_proxy_matches(SICAR_REFERENCE_HOST):
+        return None
+    for name in ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"):
+        value = os.environ.get(name, "").strip()
+        if value:
+            return value
+    return None
+
+
+def _no_proxy_matches(host: str) -> bool:
+    """Tell whether ``NO_PROXY`` (``*``, ``host``, ``.domain`` or ``domain``) covers ``host``."""
+    raw = os.environ.get("NO_PROXY") or os.environ.get("no_proxy") or ""
+    for entry in (item.strip().casefold() for item in raw.split(",")):
+        if entry == "*":
+            return True
+        suffix = entry.lstrip("*").lstrip(".")
+        if suffix and (host == suffix or host.endswith(f".{suffix}")):
+            return True
+    return False
+
+
+def build_client(timeout: float, transport: httpx.BaseTransport | None = None) -> httpx.Client:
+    """Create the HTTP client shared by all probes.
+
+    Args:
+        timeout: Read timeout in seconds (connect timeout is 10 s).
+        transport: Transport for every request, used by the tests to avoid the
+            network. When given, the SICAR TLS transport is not mounted.
+
+    Returns:
+        A client that identifies the project in ``User-Agent``, follows
+        redirects and routes ``*.car.gov.br`` through :func:`sicar_tls_context`.
+    """
+    mounts: dict[str, httpx.BaseTransport | None] | None = None
+    if transport is None:
+        sicar = httpx.HTTPTransport(verify=sicar_tls_context(), proxy=sicar_proxy())
+        mounts = {SICAR_HOSTS: sicar}
+    return httpx.Client(
+        headers={"User-Agent": USER_AGENT},
+        timeout=httpx.Timeout(timeout, connect=10.0),
+        follow_redirects=True,
+        transport=transport,
+        mounts=mounts,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -464,7 +630,9 @@ def check_probe(probe: Probe, client: httpx.Client) -> ProbeResult:
     except httpx.HTTPError as exc:
         return result("ERRO", None, f"{type(exc).__name__}: {exc}")
     if response.is_error:
-        return result("ERRO", response.status_code, f"HTTP {response.status_code}")
+        exception = _ogc_exception(response.content)
+        suffix = f": {exception}" if exception else ""
+        return result("ERRO", response.status_code, f"HTTP {response.status_code}{suffix}")
     try:
         detail = probe.inspect(response)
     except (ContentCheckError, ValueError, KeyError, TypeError, ParseError) as exc:
@@ -545,7 +713,11 @@ def run_ee_probes(project: str | None, targets: Sequence[EeTarget]) -> list[Prob
     except ImportError:
         return [session_result("AVISO", 'earthengine-api not installed: pip install -e ".[ee]"')]
     if not project:
-        return [session_result("ERRO", "no project: pass --ee-project or set GEOSUITE_EE_PROJECT")]
+        return [
+            session_result(
+                "ERRO", "no project: pass --ee-project or set GEOSUITE_EE_PROJECT (or .env)"
+            )
+        ]
 
     start = time.perf_counter()
     try:
@@ -593,10 +765,28 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--ee", action="store_true", help="also probe Google Earth Engine assets")
     parser.add_argument(
         "--ee-project",
-        default=os.environ.get("GEOSUITE_EE_PROJECT"),
-        help="Earth Engine Cloud project (default: $GEOSUITE_EE_PROJECT)",
+        help="Earth Engine Cloud project (default: GEOSUITE_EE_PROJECT, environment or .env)",
     )
     return parser.parse_args(argv)
+
+
+def default_ee_project() -> str | None:
+    """Read the Earth Engine project the way ``geosuite`` does.
+
+    Returns:
+        ``GEOSUITE_EE_PROJECT`` from the environment or the ``.env`` file in the
+        current directory, or ``None``. If the settings are invalid for another
+        reason, only the environment variable is considered.
+    """
+    try:
+        from geosuite.config import load_settings  # noqa: PLC0415 - optional at script level
+        from geosuite.exceptions import ConfigurationError  # noqa: PLC0415
+    except ImportError:  # pragma: no cover - script used outside an installed checkout
+        return os.environ.get("GEOSUITE_EE_PROJECT") or None
+    try:
+        return load_settings().ee_project
+    except ConfigurationError:
+        return os.environ.get("GEOSUITE_EE_PROJECT", "").strip() or None
 
 
 def main(
@@ -618,16 +808,10 @@ def main(
     args = parse_args(argv)
     started = datetime.now(UTC)
     print(f"Endpoint smoke check | geosuite {GEOSUITE_VERSION} | {started:%Y-%m-%d %H:%M} UTC")
-    timeout = httpx.Timeout(args.timeout, connect=10.0)
-    with httpx.Client(
-        headers={"User-Agent": USER_AGENT},
-        timeout=timeout,
-        follow_redirects=True,
-        transport=transport,
-    ) as client:
+    with build_client(args.timeout, transport) as client:
         results = run_http_probes(probes, client, max_workers=args.workers)
     if args.ee:
-        results.extend(run_ee_probes(args.ee_project, EE_TARGETS))
+        results.extend(run_ee_probes(args.ee_project or default_ee_project(), EE_TARGETS))
 
     for result in results:
         print(format_result(result))
