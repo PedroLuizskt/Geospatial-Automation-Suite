@@ -1,7 +1,7 @@
 # Geospatial Automation Suite
 
 [![CI](https://github.com/PedroLuizskt/Geospatial-Automation-Suite/actions/workflows/ci.yml/badge.svg)](https://github.com/PedroLuizskt/Geospatial-Automation-Suite/actions/workflows/ci.yml)
-[![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-3776AB)](pyproject.toml)
+[![Python](https://img.shields.io/badge/python-3.12%20%7C%203.13%20%7C%203.14-3776AB)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![Checked with mypy](https://www.mypy-lang.org/static/mypy_badge.svg)](https://mypy-lang.org/)
@@ -27,8 +27,8 @@ The v1 scripts proved the idea, turning days of manual GIS work into minutes, bu
 | Phase | Scope | Status |
 | --- | --- | --- |
 | 0 | Audit of v1 and roadmap | Done |
-| 1 | Repository foundation: packaging, tooling and CI | In progress |
-| 2 | Domain model and pure core (CRS, areas, Legal Reserve rules) | Planned |
+| 1 | Repository foundation: packaging, tooling and CI | Done |
+| 2 | Domain model and pure core (CRS, areas, Legal Reserve rules) | In progress |
 | 3 | Territorial units from the IBGE APIs | Planned |
 | 4 | Reusable cartographic layout | Planned |
 | 5 | Earth Engine gateway and MapBiomas land cover | Planned |
@@ -71,7 +71,7 @@ The complete PDF reports are attached to the [v1.0.0 release](https://github.com
 
 ## Development (v2)
 
-Requires Python 3.11 or newer.
+Requires Python 3.12 or newer.
 
 ```bash
 git clone https://github.com/PedroLuizskt/Geospatial-Automation-Suite.git
@@ -85,6 +85,44 @@ geosuite --version
 ```
 
 Install the Earth Engine client with `python -m pip install -e ".[ee]"`. The script `python scripts/check_endpoints.py` smoke-checks the external services the data adapters will use. See [CONTRIBUTING.md](CONTRIBUTING.md) for conventions and quality gates.
+
+## Domain model (preview)
+
+Phase 2 adds the typed domain and the pure geometric and legal core. Areas are measured on the GRS80 ellipsoid, never in Web Mercator:
+
+```python
+from shapely.geometry import box
+
+from geosuite.core.forest_code import ReserveZone, Typology, legal_reserve_requirement
+from geosuite.domain import AOI, UF, Municipality
+
+aoi = AOI(
+    unit=Municipality(geocode="3136702", name="Juiz de Fora", uf=UF.MG),
+    geometry=box(-43.60, -21.90, -43.20, -21.60),
+)
+aoi.label  # 'Juiz de Fora/MG'
+aoi.metric_crs()  # 'EPSG:31983' (SIRGAS 2000 / UTM 23S)
+aoi.area_ha()  # geodesic area in hectares
+
+# Lei 12.651/2012, art. 12: shares are weighted by the area of each typology
+zones = [
+    ReserveZone(area_ha=500.0, in_legal_amazon=True, typology=Typology.FOREST),
+    ReserveZone(area_ha=300.0, in_legal_amazon=True, typology=Typology.CERRADO),
+]
+req = legal_reserve_requirement(zones)
+req.required_ha  # 505.0 (80% of 500 + 35% of 300)
+req.balance(existing_ha=350.0).status  # ReserveStatus.DEFICIT
+```
+
+### Configuration
+
+Settings are read from environment variables prefixed with `GEOSUITE_` or from a `.env` file (see [`.env.example`](.env.example)). `geosuite info` shows the values in effect.
+
+| Variable | Purpose | Default |
+| --- | --- | --- |
+| `GEOSUITE_EE_PROJECT` | Google Cloud project registered for Earth Engine | not set |
+| `GEOSUITE_CACHE_DIR` | Local data cache | OS user cache dir |
+| `GEOSUITE_LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING` or `ERROR` | `INFO` |
 
 ## Running the v1 scripts
 
