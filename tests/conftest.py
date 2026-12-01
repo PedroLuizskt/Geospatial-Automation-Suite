@@ -5,11 +5,19 @@ suite stays fast, deterministic and runnable offline and in CI:
 
 * ``@pytest.mark.integration`` runs only with ``--run-integration``.
 * ``@pytest.mark.ee`` runs only with ``--run-ee``.
+
+Property-based tests (Hypothesis) use the ``geosuite`` profile registered below.
 """
 
 from __future__ import annotations
 
 import pytest
+from hypothesis import HealthCheck, settings
+
+# PROJ initialises lazily, so the first geometry example can be slow on a cold
+# Windows runner; timing-based deadlines would make property tests flaky.
+settings.register_profile("geosuite", deadline=None, suppress_health_check=[HealthCheck.too_slow])
+settings.load_profile("geosuite")
 
 _OPT_IN_MARKERS: dict[str, str] = {
     "integration": "--run-integration",

@@ -4,7 +4,7 @@ This project is developed in phases (see the roadmap in the [README](README.md))
 
 ## Development setup
 
-Python 3.11 or newer.
+Python 3.12 or newer.
 
 Windows (PowerShell):
 

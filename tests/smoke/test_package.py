@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 import runpy
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -14,6 +16,21 @@ import geosuite
 from geosuite import cli
 
 runner = CliRunner()
+
+
+@pytest.fixture(autouse=True)
+def _restore_logging_and_settings(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> Iterator[None]:
+    for name in ("GEOSUITE_EE_PROJECT", "GEOSUITE_CACHE_DIR", "GEOSUITE_LOG_LEVEL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.chdir(tmp_path)
+    logger = logging.getLogger("geosuite")
+    saved = (list(logger.handlers), logger.level, logger.propagate)
+    yield
+    logger.handlers[:] = saved[0]
+    logger.setLevel(saved[1])
+    logger.propagate = saved[2]
 
 
 def test_version_is_valid_pep440() -> None:
@@ -43,11 +60,37 @@ def test_cli_without_arguments_shows_help() -> None:
     assert "Usage" in result.stdout
 
 
-def test_cli_info_reports_environment() -> None:
+def test_cli_info_reports_environment_and_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GEOSUITE_EE_PROJECT", "my-gcp-project")
     result = runner.invoke(cli.app, ["info"])
     assert result.exit_code == 0
     assert f"geosuite   {geosuite.__version__}" in result.stdout
+    assert "ee project my-gcp-project" in result.stdout
+    assert "log level  INFO" in result.stdout
     assert "extra[ee]" in result.stdout
+    assert "proj       " in result.stdout
+    assert "EPSG v" in result.stdout
+
+
+def test_cli_info_without_project_shows_how_to_set_it() -> None:
+    result = runner.invoke(cli.app, ["info"])
+    assert "(not set: GEOSUITE_EE_PROJECT)" in result.stdout
+
+
+def test_run_turns_domain_errors_into_exit_codes(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("GEOSUITE_LOG_LEVEL", "verbose")
+    with pytest.raises(SystemExit) as excinfo:
+        cli.run(["info"])
+    assert excinfo.value.code == 78
+    assert "[ERRO]  Invalid configuration: GEOSUITE_LOG_LEVEL" in capsys.readouterr().err
+
+
+def test_run_succeeds_with_exit_code_zero() -> None:
+    with pytest.raises(SystemExit) as excinfo:
+        cli.run(["--version"])
+    assert excinfo.value.code == 0
 
 
 def test_extra_status_installed(monkeypatch: pytest.MonkeyPatch) -> None:
