@@ -96,3 +96,9 @@ class QuotaExceededError(EarthEngineError):
     """The Earth Engine project ran out of quota for the current period."""
 
     exit_code: ClassVar[int] = 75  # EX_TEMPFAIL
+
+
+class ExportError(GeoSuiteError):
+    """A result could not be written to the requested file (path, format or permission)."""
+
+    exit_code: ClassVar[int] = 73  # EX_CANTCREAT

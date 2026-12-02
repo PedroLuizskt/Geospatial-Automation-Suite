@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -8,7 +9,14 @@ import pytest
 from geosuite import config
 from geosuite.exceptions import ConfigurationError
 
-_VARIABLES = ("GEOSUITE_EE_PROJECT", "GEOSUITE_CACHE_DIR", "GEOSUITE_LOG_LEVEL")
+_VARIABLES = (
+    "GEOSUITE_EE_PROJECT",
+    "GEOSUITE_CACHE_DIR",
+    "GEOSUITE_CACHE_TTL_DAYS",
+    "GEOSUITE_HTTP_TIMEOUT",
+    "GEOSUITE_HTTP_RETRIES",
+    "GEOSUITE_LOG_LEVEL",
+)
 
 
 @pytest.fixture(autouse=True)
@@ -27,6 +35,8 @@ def test_defaults() -> None:
     assert settings.log_level == "INFO"
     assert settings.cache_dir == config.default_cache_dir()
     assert settings.cache_dir.name in {"geosuite", "Cache"}
+    assert settings.cache_ttl == timedelta(days=30)
+    assert (settings.http_timeout, settings.http_retries) == (30.0, 3)
 
 
 def test_environment_variables_override_defaults(
@@ -71,6 +81,39 @@ def test_invalid_value_raises_configuration_error_naming_the_variable(
     with pytest.raises(ConfigurationError, match="GEOSUITE_LOG_LEVEL") as excinfo:
         config.load_settings()
     assert excinfo.value.exit_code == 78
+
+
+def test_network_and_cache_settings_come_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GEOSUITE_CACHE_TTL_DAYS", "0.5")
+    monkeypatch.setenv("GEOSUITE_HTTP_TIMEOUT", "12.5")
+    monkeypatch.setenv("GEOSUITE_HTTP_RETRIES", "0")
+    settings = config.load_settings()
+    assert settings.cache_ttl == timedelta(hours=12)
+    assert (settings.http_timeout, settings.http_retries) == (12.5, 0)
+
+
+def test_zero_ttl_means_entries_never_expire() -> None:
+    assert config.load_settings(cache_ttl_days=0).cache_ttl is None
+
+
+@pytest.mark.parametrize(
+    ("variable", "value"),
+    [
+        ("GEOSUITE_CACHE_TTL_DAYS", "-1"),
+        ("GEOSUITE_HTTP_TIMEOUT", "0"),
+        ("GEOSUITE_HTTP_TIMEOUT", "601"),
+        ("GEOSUITE_HTTP_RETRIES", "11"),
+        ("GEOSUITE_HTTP_RETRIES", "three"),
+    ],
+)
+def test_out_of_range_network_settings_are_rejected(
+    monkeypatch: pytest.MonkeyPatch, variable: str, value: str
+) -> None:
+    monkeypatch.setenv(variable, value)
+    with pytest.raises(ConfigurationError, match=variable):
+        config.load_settings()
 
 
 def test_cache_dir_of_the_wrong_type_is_a_configuration_error() -> None:

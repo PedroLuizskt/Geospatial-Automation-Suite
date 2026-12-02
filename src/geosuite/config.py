@@ -12,6 +12,7 @@ Example:
 
 from __future__ import annotations
 
+from datetime import timedelta
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -24,6 +25,8 @@ from geosuite.exceptions import ConfigurationError
 from geosuite.log import LogLevel
 
 APP_NAME = "geosuite"
+MAX_HTTP_TIMEOUT_S = 600.0
+MAX_HTTP_RETRIES = 10
 
 
 def default_cache_dir() -> Path:
@@ -42,6 +45,10 @@ class Settings(BaseSettings):
         ee_project: Google Cloud project registered for Earth Engine. ``None`` until
             an Earth Engine analysis needs it.
         cache_dir: Directory for cached downloads and Earth Engine results.
+        cache_ttl_days: Age after which a cached download is fetched again;
+            ``0`` keeps entries until the cache is cleared.
+        http_timeout: Seconds to wait for an HTTP response before retrying.
+        http_retries: Extra attempts after a failed HTTP request (0 disables retries).
         log_level: Minimum level written to the console.
     """
 
@@ -55,7 +62,19 @@ class Settings(BaseSettings):
 
     ee_project: str | None = Field(default=None, description="Earth Engine Cloud project ID")
     cache_dir: Path = Field(default_factory=default_cache_dir, description="Local cache directory")
+    cache_ttl_days: float = Field(default=30.0, ge=0, description="Cache lifetime in days")
+    http_timeout: float = Field(
+        default=30.0, gt=0, le=MAX_HTTP_TIMEOUT_S, description="HTTP read timeout in seconds"
+    )
+    http_retries: int = Field(
+        default=3, ge=0, le=MAX_HTTP_RETRIES, description="Retries after a failed HTTP request"
+    )
     log_level: LogLevel = Field(default="INFO", description="Console log level")
+
+    @property
+    def cache_ttl(self) -> timedelta | None:
+        """Cache lifetime as a ``timedelta``, or ``None`` when entries never expire."""
+        return timedelta(days=self.cache_ttl_days) if self.cache_ttl_days > 0 else None
 
     @field_validator("ee_project", mode="before")
     @classmethod
