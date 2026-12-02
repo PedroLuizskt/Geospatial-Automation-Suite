@@ -28,8 +28,8 @@ Os scripts da v1 provaram a ideia, transformando dias de trabalho manual de SIG 
 | --- | --- | --- |
 | 0 | Auditoria da v1 e roadmap | Concluída |
 | 1 | Fundação do repositório: empacotamento, ferramentas e CI | Concluída |
-| 2 | Modelo de domínio e núcleo puro (CRS, áreas, regras de Reserva Legal) | Em andamento |
-| 3 | Unidades territoriais pelas APIs do IBGE | Planejada |
+| 2 | Modelo de domínio e núcleo puro (CRS, áreas, regras de Reserva Legal) | Concluída |
+| 3 | Unidades territoriais pelas APIs do IBGE | Em andamento |
 | 4 | Layout cartográfico reutilizável | Planejada |
 | 5 | Gateway do Earth Engine e uso do solo do MapBiomas | Planejada |
 | 6 | Demais análises no Earth Engine | Planejada |
@@ -86,6 +86,25 @@ geosuite --version
 
 O cliente do Earth Engine é instalado com `python -m pip install -e ".[ee]"`. O script `python scripts/check_endpoints.py` faz um smoke test dos serviços externos que os adaptadores de dados vão usar. Convenções e gates de qualidade estão em [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Limites oficiais do IBGE
+
+O comando `geosuite aoi` transforma um nome ou código no limite oficial, lido das APIs do IBGE (Localidades e Malhas v3) em vez de shapefiles guardados no disco:
+
+```bash
+geosuite aoi municipio "Juiz de Fora" --uf MG -o jf.gpkg   # resumo + GeoPackage
+geosuite aoi municipio "Bom Jesus"          # homônimo em 5 UFs: lista todas, código de saída 66
+geosuite aoi municipio 3136702 --offline    # código IBGE, só o cache local
+geosuite aoi estado MG -o mg.geojson
+geosuite aoi regiao Sudeste
+geosuite aoi amazonia-legal -o amazonia_legal.gpkg   # LC 124/2007: 8 estados + Maranhão a oeste de 44°W
+```
+
+- Os nomes casam sem depender de acentos, maiúsculas, hífens e apóstrofos ("olhos d agua" encontra Olhos-d'Água/MG); um erro de digitação recebe sugestões.
+- Todo download passa por um cache em disco com validade configurável; `--refresh` baixa de novo e `--offline` nunca acessa a rede.
+- Falhas transitórias (timeout, HTTP 429/5xx) são repetidas com espera exponencial; a falha final vira uma linha `[ERRO]` com código de saída no padrão `sysexits`.
+- Saídas: `.gpkg`, `.geojson`, `.fgb` ou `.shp`, em SIRGAS 2000 (EPSG:4674), com a área geodésica e a citação da fonte na tabela de atributos.
+- Os comandos também têm nomes em inglês: `municipality`, `state`, `region`, `legal-amazon`.
+
 ## Modelo de domínio (prévia)
 
 A Fase 2 adiciona o domínio tipado e o núcleo geométrico e legal puro. As áreas são medidas no elipsoide GRS80, nunca em Web Mercator:
@@ -101,7 +120,7 @@ aoi = AOI(
     geometry=box(-43.60, -21.90, -43.20, -21.60),
 )
 aoi.label  # 'Juiz de Fora/MG'
-aoi.metric_crs()  # 'EPSG:31983' (SIRGAS 2000 / UTM 23S)
+aoi.metric_crs()  # <Projected CRS: EPSG:31983> SIRGAS 2000 / UTM zone 23S
 aoi.area_ha()  # área geodésica em hectares
 
 # Lei 12.651/2012, art. 12: os percentuais são ponderados pela área de cada tipologia
@@ -122,6 +141,9 @@ As configurações são lidas de variáveis de ambiente com o prefixo `GEOSUITE_
 | --- | --- | --- |
 | `GEOSUITE_EE_PROJECT` | Projeto do Google Cloud registrado no Earth Engine | não definido |
 | `GEOSUITE_CACHE_DIR` | Cache local de dados | diretório de cache do usuário no sistema |
+| `GEOSUITE_CACHE_TTL_DAYS` | Dias até um download em cache ser baixado de novo (`0`: nunca) | `30` |
+| `GEOSUITE_HTTP_TIMEOUT` | Tempo máximo de leitura HTTP, em segundos | `30` |
+| `GEOSUITE_HTTP_RETRIES` | Novas tentativas após timeout ou HTTP 429/5xx | `3` |
 | `GEOSUITE_LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING` ou `ERROR` | `INFO` |
 
 ## Executando os scripts da v1
