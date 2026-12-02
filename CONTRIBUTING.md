@@ -34,12 +34,14 @@ Optional extras: `.[ee]` installs the Google Earth Engine client.
 | --- | --- | --- |
 | Lint and format | `ruff check .` and `ruff format --check .` | No findings |
 | Types | `mypy` | Strict mode over `src`, `tests`, `scripts` and `noxfile.py` |
-| Tests | `pytest --cov` | All green, branch coverage of at least 85% |
+| Tests | `pytest --cov` | All green, branch coverage of at least 95% |
 | Everything, as CI runs it | `nox` | Sessions `lint`, `typecheck` and `tests` |
 
 The default test suite never touches the network. Tests marked `integration` (external HTTP services) or `ee` (Google Earth Engine) run only with `pytest --run-integration` or `pytest --run-ee`.
 
 `python scripts/check_endpoints.py` (or `nox -s endpoints`) smoke-checks the external services used by the data adapters. Add `--ee --ee-project <project>` to include the Earth Engine assets.
+
+HTTP adapters are tested with [respx](https://lundberg.github.io/respx/) against responses recorded from the real services in `tests/fixtures/<service>/`. Refresh them with the recorder script (`python scripts/record_ibge_fixtures.py` for IBGE) instead of editing them: `manifest.json` stores the SHA-256 of every file and a test fails when a fixture no longer matches it.
 
 ## Branches and commits
 
@@ -53,6 +55,6 @@ The default test suite never touches the network. Tests marked `integration` (ex
 
 - Code, identifiers and docstrings are in English. Docstrings follow the Google style.
 - Log lines use the markers `[INFO]`, `[OK]`, `[AVISO]` and `[ERRO]`.
-- The repository versions code, never data. Rasters, shapefiles, GeoPackages, Parquet and PDFs stay out of git; small hand-made fixtures (under 50 KB) go in `tests/fixtures/`.
+- The repository versions code, never data. Rasters, shapefiles, GeoPackages, Parquet and PDFs stay out of git; small fixtures (under 50 KB, recorded or hand-made) go in `tests/fixtures/`.
 - No emojis in code, comments, logs or documentation.
 - `legacy/` is frozen reference code. Do not edit it.

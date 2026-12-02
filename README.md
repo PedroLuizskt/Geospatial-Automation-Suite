@@ -28,8 +28,8 @@ The v1 scripts proved the idea, turning days of manual GIS work into minutes, bu
 | --- | --- | --- |
 | 0 | Audit of v1 and roadmap | Done |
 | 1 | Repository foundation: packaging, tooling and CI | Done |
-| 2 | Domain model and pure core (CRS, areas, Legal Reserve rules) | In progress |
-| 3 | Territorial units from the IBGE APIs | Planned |
+| 2 | Domain model and pure core (CRS, areas, Legal Reserve rules) | Done |
+| 3 | Territorial units from the IBGE APIs | In progress |
 | 4 | Reusable cartographic layout | Planned |
 | 5 | Earth Engine gateway and MapBiomas land cover | Planned |
 | 6 | Remaining Earth Engine analyses | Planned |
@@ -86,6 +86,25 @@ geosuite --version
 
 Install the Earth Engine client with `python -m pip install -e ".[ee]"`. The script `python scripts/check_endpoints.py` smoke-checks the external services the data adapters will use. See [CONTRIBUTING.md](CONTRIBUTING.md) for conventions and quality gates.
 
+## Official boundaries from IBGE
+
+`geosuite aoi` turns a name or code into the official boundary, read from the IBGE APIs (Localidades and Malhas v3) instead of shapefiles kept on disk:
+
+```bash
+geosuite aoi municipality "Juiz de Fora" --uf MG -o jf.gpkg   # summary + GeoPackage
+geosuite aoi municipality "Bom Jesus"          # homonym in 5 states: lists them, exit code 66
+geosuite aoi municipality 3136702 --offline    # IBGE code, local cache only
+geosuite aoi state MG -o mg.geojson
+geosuite aoi region Sudeste
+geosuite aoi legal-amazon -o amazonia_legal.gpkg   # LC 124/2007: 8 states + Maranhão west of 44°W
+```
+
+- Names match regardless of accents, case, hyphens and apostrophes ("olhos d agua" finds Olhos-d'Água/MG); a typo gets suggestions.
+- Every download goes through a disk cache with a configurable lifetime; `--refresh` downloads again and `--offline` never touches the network.
+- Transient failures (timeouts, HTTP 429/5xx) are retried with exponential backoff; final failures print one `[ERRO]` line with a `sysexits` exit code.
+- Outputs: `.gpkg`, `.geojson`, `.fgb` or `.shp`, in SIRGAS 2000 (EPSG:4674), with the geodesic area and the source citation in the attribute table.
+- Portuguese aliases: `municipio`, `estado`, `regiao`, `amazonia-legal`.
+
 ## Domain model (preview)
 
 Phase 2 adds the typed domain and the pure geometric and legal core. Areas are measured on the GRS80 ellipsoid, never in Web Mercator:
@@ -101,7 +120,7 @@ aoi = AOI(
     geometry=box(-43.60, -21.90, -43.20, -21.60),
 )
 aoi.label  # 'Juiz de Fora/MG'
-aoi.metric_crs()  # 'EPSG:31983' (SIRGAS 2000 / UTM 23S)
+aoi.metric_crs()  # <Projected CRS: EPSG:31983> SIRGAS 2000 / UTM zone 23S
 aoi.area_ha()  # geodesic area in hectares
 
 # Lei 12.651/2012, art. 12: shares are weighted by the area of each typology
@@ -122,6 +141,9 @@ Settings are read from environment variables prefixed with `GEOSUITE_` or from a
 | --- | --- | --- |
 | `GEOSUITE_EE_PROJECT` | Google Cloud project registered for Earth Engine | not set |
 | `GEOSUITE_CACHE_DIR` | Local data cache | OS user cache dir |
+| `GEOSUITE_CACHE_TTL_DAYS` | Days before a cached download is fetched again (`0`: never) | `30` |
+| `GEOSUITE_HTTP_TIMEOUT` | HTTP read timeout, in seconds | `30` |
+| `GEOSUITE_HTTP_RETRIES` | Retries after a timeout or HTTP 429/5xx | `3` |
 | `GEOSUITE_LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING` or `ERROR` | `INFO` |
 
 ## Running the v1 scripts
