@@ -22,7 +22,14 @@ runner = CliRunner()
 def _restore_logging_and_settings(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> Iterator[None]:
-    for name in ("GEOSUITE_EE_PROJECT", "GEOSUITE_CACHE_DIR", "GEOSUITE_LOG_LEVEL"):
+    for name in (
+        "GEOSUITE_EE_PROJECT",
+        "GEOSUITE_CACHE_DIR",
+        "GEOSUITE_CACHE_TTL_DAYS",
+        "GEOSUITE_HTTP_TIMEOUT",
+        "GEOSUITE_HTTP_RETRIES",
+        "GEOSUITE_LOG_LEVEL",
+    ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.chdir(tmp_path)
     logger = logging.getLogger("geosuite")
@@ -49,10 +56,11 @@ def test_cli_version_flag(flag: str) -> None:
     assert result.stdout.strip() == f"geosuite {geosuite.__version__}"
 
 
-def test_cli_help_lists_info_command() -> None:
+def test_cli_help_lists_the_commands() -> None:
     result = runner.invoke(cli.app, ["--help"])
     assert result.exit_code == 0
     assert "info" in result.stdout
+    assert "aoi" in result.stdout
 
 
 def test_cli_without_arguments_shows_help() -> None:
@@ -70,6 +78,16 @@ def test_cli_info_reports_environment_and_settings(monkeypatch: pytest.MonkeyPat
     assert "extra[ee]" in result.stdout
     assert "proj       " in result.stdout
     assert "EPSG v" in result.stdout
+    assert "gdal       " in result.stdout
+    assert "(pyogrio " in result.stdout
+    assert "cache ttl  30 days" in result.stdout
+    assert "http       timeout 30 s, 3 retries" in result.stdout
+
+
+def test_cli_info_reports_a_cache_that_never_expires(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GEOSUITE_CACHE_TTL_DAYS", "0")
+    result = runner.invoke(cli.app, ["info"])
+    assert "cache ttl  never expires" in result.stdout
 
 
 def test_cli_info_without_project_shows_how_to_set_it() -> None:
