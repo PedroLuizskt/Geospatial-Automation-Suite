@@ -1,0 +1,39 @@
+{
+  "recorded_at": "2026-12-02T18:14:29+00:00",
+  "recorded_with": "scripts/record_ibge_fixtures.py",
+  "geosuite": "2.0.0.dev0",
+  "files": {
+    "municipios.json": {
+      "url": "https://servicodados.ibge.gov.br/api/v1/localidades/municipios",
+      "filter": "records whose id is in FIXTURE_GEOCODES, sorted by id",
+      "sha256": "d13a53aa3bd395fd5e1fddb93e8ab2a0e1f27370043c52b66d9e8554f657e4ab",
+      "bytes": 16900
+    },
+    "malha_municipio_3136702_minima.geojson": {
+      "url": "https://servicodados.ibge.gov.br/api/v3/malhas/municipios/3136702?formato=application%2Fvnd.geo%2Bjson&qualidade=minima",
+      "filter": "re-serialized as compact JSON",
+      "sha256": "f3d732befcd107e7a5e2c9f337120dbf58a63f6e9aecd52727a6e243df8d7b89",
+      "bytes": 895
+    }
+  },
+  "mesh_quality_check": {
+    "minima": {
+      "ok": true,
+      "bytes": 981,
+      "area_ha": 144584.7,
+      "deviation_from_official": 0.00703
+    },
+    "intermediaria": {
+      "ok": true,
+      "bytes": 4117,
+      "area_ha": 143594.2,
+      "deviation_from_official": 0.00013
+    },
+    "maxima": {
+      "ok": true,
+      "bytes": 22833,
+      "area_ha": 143578.9,
+      "deviation_from_official": 3e-05
+    }
+  }
+}
