@@ -1,0 +1,825 @@
+[
+  {
+    "id": 1500206,
+    "nome": "Acará",
+    "microrregiao": {
+      "id": 15012,
+      "nome": "Tomé-Açu",
+      "mesorregiao": {
+        "id": 1504,
+        "nome": "Nordeste Paraense",
+        "UF": {
+          "id": 15,
+          "sigla": "PA",
+          "nome": "Pará",
+          "regiao": {
+            "id": 1,
+            "sigla": "N",
+            "nome": "Norte"
+          }
+        }
+      }
+    },
+    "regiao-imediata": {
+      "id": 150001,
+      "nome": "Belém",
+      "regiao-intermediaria": {
+        "id": 1501,
+        "nome": "Belém",
+        "UF": {
+          "id": 15,
+          "sigla": "PA",
+          "nome": "Pará",
+          "regiao": {
+            "id": 1,
+            "sigla": "N",
+            "nome": "Norte"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": 1505551,
+    "nome": "Pau D'Arco",
+    "microrregiao": {
+      "id": 15021,
+      "nome": "Redenção",
+      "mesorregiao": {
+        "id": 1506,
+        "nome": "Sudeste Paraense",
+        "UF": {
+          "id": 15,
+          "sigla": "PA",
+          "nome": "Pará",
+          "regiao": {
+            "id": 1,
+            "sigla": "N",
+            "nome": "Norte"
+          }
+        }
+      }
+    },
+    "regiao-imediata": {
+      "id": 150012,
+      "nome": "Redenção",
+      "regiao-intermediaria": {
+        "id": 1504,
+        "nome": "Redenção",
+        "UF": {
+          "id": 15,
+          "sigla": "PA",
+          "nome": "Pará",
+          "regiao": {
+            "id": 1,
+            "sigla": "N",
+            "nome": "Norte"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": 1716307,
+    "nome": "Pau D'Arco",
+    "microrregiao": {
+      "id": 17002,
+      "nome": "Araguaína",
+      "mesorregiao": {
+        "id": 1701,
+        "nome": "Ocidental do Tocantins",
+        "UF": {
+          "id": 17,
+          "sigla": "TO",
+          "nome": "Tocantins",
+          "regiao": {
+            "id": 1,
+            "sigla": "N",
+            "nome": "Norte"
+          }
+        }
+      }
+    },
+    "regiao-imediata": {
+      "id": 170005,
+      "nome": "Araguaína",
+      "regiao-intermediaria": {
+        "id": 1702,
+        "nome": "Araguaína",
+        "UF": {
+          "id": 17,
+          "sigla": "TO",
+          "nome": "Tocantins",
+          "regiao": {
+            "id": 1,
+            "sigla": "N",
+            "nome": "Norte"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": 2201903,
+    "nome": "Bom Jesus",
+    "microrregiao": {
+      "id": 22010,
+      "nome": "Alto Médio Gurguéia",
+      "mesorregiao": {
+        "id": 2203,
+        "nome": "Sudoeste Piauiense",
+        "UF": {
+          "id": 22,
+          "sigla": "PI",
+          "nome": "Piauí",
+          "regiao": {
+            "id": 2,
+            "sigla": "NE",
+            "nome": "Nordeste"
+          }
+        }
+      }
+    },
+    "regiao-imediata": {
+      "id": 220016,
+      "nome": "Bom Jesus",
+      "regiao-intermediaria": {
+        "id": 2205,
+        "nome": "Corrente - Bom Jesus",
+        "UF": {
+          "id": 22,
+          "sigla": "PI",
+          "nome": "Piauí",
+          "regiao": {
+            "id": 2,
+            "sigla": "NE",
+            "nome": "Nordeste"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": 2401701,
+    "nome": "Bom Jesus",
+    "microrregiao": {
+      "id": 24015,
+      "nome": "Agreste Potiguar",
+      "mesorregiao": {
+        "id": 2403,
+        "nome": "Agreste Potiguar",
+        "UF": {
+          "id": 24,
+          "sigla": "RN",
+          "nome": "Rio Grande do Norte",
+          "regiao": {
+            "id": 2,
+            "sigla": "NE",
+            "nome": "Nordeste"
+          }
+        }
+      }
+    },
+    "regiao-imediata": {
+      "id": 240001,
+      "nome": "Natal",
+      "regiao-intermediaria": {
+        "id": 2401,
+        "nome": "Natal",
+        "UF": {
+          "id": 24,
+          "sigla": "RN",
+          "nome": "Rio Grande do Norte",
+          "regiao": {
+            "id": 2,
+            "sigla": "NE",
+            "nome": "Nordeste"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": 2502201,
+    "nome": "Bom Jesus",
+    "microrregiao": {
+      "id": 25002,
+      "nome": "Cajazeiras",
+      "mesorregiao": {
+        "id": 2501,
+        "nome": "Sertão Paraibano",
+        "UF": {
+          "id": 25,
+          "sigla": "PB",
+          "nome": "Paraíba",
+          "regiao": {
+            "id": 2,
+            "sigla": "NE",
+            "nome": "Nordeste"
+          }
+        }
+      }
+    },
+    "regiao-imediata": {
+      "id": 250015,
+      "nome": "Cajazeiras",
+      "regiao-intermediaria": {
+        "id": 2504,
+        "nome": "Sousa - Cajazeiras",
+        "UF": {
+          "id": 25,
+          "sigla": "PB",
+          "nome": "Paraíba",
+          "regiao": {
+            "id": 2,
+            "sigla": "NE",
+            "nome": "Nordeste"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": 2513968,
+    "nome": "São Domingos",
+    "microrregiao": {
+      "id": 25003,
+      "nome": "Sousa",
+      "mesorregiao": {
+        "id": 2501,
+        "nome": "Sertão Paraibano",
+        "UF": {
+          "id": 25,
+          "sigla": "PB",
+          "nome": "Paraíba",
+          "regiao": {
+            "id": 2,
+            "sigla": "NE",
+            "nome": "Nordeste"
+          }
+        }
+      }
+    },
+    "regiao-imediata": {
+      "id": 250012,
+      "nome": "Pombal",
+      "regiao-intermediaria": {
+        "id": 2503,
+        "nome": "Patos",
+        "UF": {
+          "id": 25,
+          "sigla": "PB",
+          "nome": "Paraíba",
+          "regiao": {
+            "id": 2,
+            "sigla": "NE",
+            "nome": "Nordeste"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": 2806800,
+    "nome": "São Domingos",
+    "microrregiao": {
+      "id": 28004,
+      "nome": "Agreste de Itabaiana",
+      "mesorregiao": {
+        "id": 2802,
+        "nome": "Agreste Sergipano",
+        "UF": {
+          "id": 28,
+          "sigla": "SE",
+          "nome": "Sergipe",
+          "regiao": {
+            "id": 2,
+            "sigla": "NE",
+            "nome": "Nordeste"
+          }
+        }
+      }
+    },
+    "regiao-imediata": {
+      "id": 280004,
+      "nome": "Itabaiana",
+      "regiao-intermediaria": {
+        "id": 2802,
+        "nome": "Itabaiana",
+        "UF": {
+          "id": 28,
+          "sigla": "SE",
+          "nome": "Sergipe",
+          "regiao": {
+            "id": 2,
+            "sigla": "NE",
+            "nome": "Nordeste"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": 2928950,
+    "nome": "São Domingos",
+    "microrregiao": {
+      "id": 29016,
+      "nome": "Serrinha",
+      "mesorregiao": {
+        "id": 2904,
+        "nome": "Nordeste Baiano",
+        "UF": {
+          "id": 29,
+          "sigla": "BA",
+          "nome": "Bahia",
+          "regiao": {
+            "id": 2,
+            "sigla": "NE",
+            "nome": "Nordeste"
+          }
+        }
+      }
+    },
+    "regiao-imediata": {
+      "id": 290032,
+      "nome": "Conceição do Coité",
+      "regiao-intermediaria": {
+        "id": 2910,
+        "nome": "Feira de Santana",
+        "UF": {
+          "id": 29,
+          "sigla": "BA",
+          "nome": "Bahia",
+          "regiao": {
+            "id": 2,
+            "sigla": "NE",
+            "nome": "Nordeste"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": 3109402,
+    "nome": "Buritizeiro",
+    "microrregiao": {
+      "id": 31006,
+      "nome": "Pirapora",
+      "mesorregiao": {
+        "id": 3102,
+        "nome": "Norte de Minas",
+        "UF": {
+          "id": 31,
+          "sigla": "MG",
+          "nome": "Minas Gerais",
+          "regiao": {
+            "id": 3,
+            "sigla": "SE",
+            "nome": "Sudeste"
+          }
+        }
+      }
+    },
+    "regiao-imediata": {
+      "id": 310010,
+      "nome": "Pirapora",
+      "regiao-intermediaria": {
+        "id": 3102,
+        "nome": "Montes Claros",
+        "UF": {
+          "id": 31,
+          "sigla": "MG",
+          "nome": "Minas Gerais",
+          "regiao": {
+            "id": 3,
+            "sigla": "SE",
+            "nome": "Sudeste"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": 3110707,
+    "nome": "Cambuquira",
+    "microrregiao": {
+      "id": 31054,
+      "nome": "São Lourenço",
+      "mesorregiao": {
+        "id": 3110,
+        "nome": "Sul/Sudoeste de Minas",
+        "UF": {
+          "id": 31,
+          "sigla": "MG",
+          "nome": "Minas Gerais",
+          "regiao": {
+            "id": 3,
+            "sigla": "SE",
+            "nome": "Sudeste"
+          }
+        }
+      }
+    },
+    "regiao-imediata": {
+      "id": 310045,
+      "nome": "Três Corações",
+      "regiao-intermediaria": {
+        "id": 3108,
+        "nome": "Varginha",
+        "UF": {
+          "id": 31,
+          "sigla": "MG",
+          "nome": "Minas Gerais",
+          "regiao": {
+            "id": 3,
+            "sigla": "SE",
+            "nome": "Sudeste"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": 3121605,
+    "nome": "Diamantina",
+    "microrregiao": {
+      "id": 31010,
+      "nome": "Diamantina",
+      "mesorregiao": {
+        "id": 3103,
+        "nome": "Jequitinhonha",
+        "UF": {
+          "id": 31,
+          "sigla": "MG",
+          "nome": "Minas Gerais",
+          "regiao": {
+            "id": 3,
+            "sigla": "SE",
+            "nome": "Sudeste"
+          }
+        }
+      }
+    },
+    "regiao-imediata": {
+      "id": 310016,
+      "nome": "Diamantina",
+      "regiao-intermediaria": {
+        "id": 3103,
+        "nome": "Teófilo Otoni",
+        "UF": {
+          "id": 31,
+          "sigla": "MG",
+          "nome": "Minas Gerais",
+          "regiao": {
+            "id": 3,
+            "sigla": "SE",
+            "nome": "Sudeste"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": 3136702,
+    "nome": "Juiz de Fora",
+    "microrregiao": {
+      "id": 31065,
+      "nome": "Juiz de Fora",
+      "mesorregiao": {
+        "id": 3112,
+        "nome": "Zona da Mata",
+        "UF": {
+          "id": 31,
+          "sigla": "MG",
+          "nome": "Minas Gerais",
+          "regiao": {
+            "id": 3,
+            "sigla": "SE",
+            "nome": "Sudeste"
+          }
+        }
+      }
+    },
+    "regiao-imediata": {
+      "id": 310027,
+      "nome": "Juiz de Fora",
+      "regiao-intermediaria": {
+        "id": 3106,
+        "nome": "Juíz de Fora",
+        "UF": {
+          "id": 31,
+          "sigla": "MG",
+          "nome": "Minas Gerais",
+          "regiao": {
+            "id": 3,
+            "sigla": "SE",
+            "nome": "Sudeste"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": 3145455,
+    "nome": "Olhos-d'Água",
+    "microrregiao": {
+      "id": 31009,
+      "nome": "Bocaiúva",
+      "mesorregiao": {
+        "id": 3102,
+        "nome": "Norte de Minas",
+        "UF": {
+          "id": 31,
+          "sigla": "MG",
+          "nome": "Minas Gerais",
+          "regiao": {
+            "id": 3,
+            "sigla": "SE",
+            "nome": "Sudeste"
+          }
+        }
+      }
+    },
+    "regiao-imediata": {
+      "id": 310006,
+      "nome": "Montes Claros",
+      "regiao-intermediaria": {
+        "id": 3102,
+        "nome": "Montes Claros",
+        "UF": {
+          "id": 31,
+          "sigla": "MG",
+          "nome": "Minas Gerais",
+          "regiao": {
+            "id": 3,
+            "sigla": "SE",
+            "nome": "Sudeste"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": 3545803,
+    "nome": "Santa Bárbara d'Oeste",
+    "microrregiao": {
+      "id": 35032,
+      "nome": "Campinas",
+      "mesorregiao": {
+        "id": 3507,
+        "nome": "Campinas",
+        "UF": {
+          "id": 35,
+          "sigla": "SP",
+          "nome": "São Paulo",
+          "regiao": {
+            "id": 3,
+            "sigla": "SE",
+            "nome": "Sudeste"
+          }
+        }
+      }
+    },
+    "regiao-imediata": {
+      "id": 350038,
+      "nome": "Campinas",
+      "regiao-intermediaria": {
+        "id": 3510,
+        "nome": "Campinas",
+        "UF": {
+          "id": 35,
+          "sigla": "SP",
+          "nome": "São Paulo",
+          "regiao": {
+            "id": 3,
+            "sigla": "SE",
+            "nome": "Sudeste"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": 4202537,
+    "nome": "Bom Jesus",
+    "microrregiao": {
+      "id": 42003,
+      "nome": "Xanxerê",
+      "mesorregiao": {
+        "id": 4201,
+        "nome": "Oeste Catarinense",
+        "UF": {
+          "id": 42,
+          "sigla": "SC",
+          "nome": "Santa Catarina",
+          "regiao": {
+            "id": 4,
+            "sigla": "S",
+            "nome": "Sul"
+          }
+        }
+      }
+    },
+    "regiao-imediata": {
+      "id": 420011,
+      "nome": "Xanxerê",
+      "regiao-intermediaria": {
+        "id": 4204,
+        "nome": "Chapecó",
+        "UF": {
+          "id": 42,
+          "sigla": "SC",
+          "nome": "Santa Catarina",
+          "regiao": {
+            "id": 4,
+            "sigla": "S",
+            "nome": "Sul"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": 4216107,
+    "nome": "São Domingos",
+    "microrregiao": {
+      "id": 42003,
+      "nome": "Xanxerê",
+      "mesorregiao": {
+        "id": 4201,
+        "nome": "Oeste Catarinense",
+        "UF": {
+          "id": 42,
+          "sigla": "SC",
+          "nome": "Santa Catarina",
+          "regiao": {
+            "id": 4,
+            "sigla": "S",
+            "nome": "Sul"
+          }
+        }
+      }
+    },
+    "regiao-imediata": {
+      "id": 420011,
+      "nome": "Xanxerê",
+      "regiao-intermediaria": {
+        "id": 4204,
+        "nome": "Chapecó",
+        "UF": {
+          "id": 42,
+          "sigla": "SC",
+          "nome": "Santa Catarina",
+          "regiao": {
+            "id": 4,
+            "sigla": "S",
+            "nome": "Sul"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": 4302303,
+    "nome": "Bom Jesus",
+    "microrregiao": {
+      "id": 43015,
+      "nome": "Vacaria",
+      "mesorregiao": {
+        "id": 4302,
+        "nome": "Nordeste Rio-grandense",
+        "UF": {
+          "id": 43,
+          "sigla": "RS",
+          "nome": "Rio Grande do Sul",
+          "regiao": {
+            "id": 4,
+            "sigla": "S",
+            "nome": "Sul"
+          }
+        }
+      }
+    },
+    "regiao-imediata": {
+      "id": 430039,
+      "nome": "Vacaria",
+      "regiao-intermediaria": {
+        "id": 4307,
+        "nome": "Caxias do Sul",
+        "UF": {
+          "id": 43,
+          "sigla": "RS",
+          "nome": "Rio Grande do Sul",
+          "regiao": {
+            "id": 4,
+            "sigla": "S",
+            "nome": "Sul"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": 5101837,
+    "nome": "Boa Esperança do Norte",
+    "microrregiao": null,
+    "regiao-imediata": {
+      "id": 510008,
+      "nome": "Sorriso",
+      "regiao-intermediaria": {
+        "id": 5103,
+        "nome": "Sinop",
+        "UF": {
+          "id": 51,
+          "sigla": "MT",
+          "nome": "Mato Grosso",
+          "regiao": {
+            "id": 5,
+            "sigla": "CO",
+            "nome": "Centro-Oeste"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": 5219803,
+    "nome": "São Domingos",
+    "microrregiao": {
+      "id": 52011,
+      "nome": "Vão do Paranã",
+      "mesorregiao": {
+        "id": 5204,
+        "nome": "Leste Goiano",
+        "UF": {
+          "id": 52,
+          "sigla": "GO",
+          "nome": "Goiás",
+          "regiao": {
+            "id": 5,
+            "sigla": "CO",
+            "nome": "Centro-Oeste"
+          }
+        }
+      }
+    },
+    "regiao-imediata": {
+      "id": 520021,
+      "nome": "Posse-Campos Belos",
+      "regiao-intermediaria": {
+        "id": 5206,
+        "nome": "Luziânia - Águas Lindas de Goiás",
+        "UF": {
+          "id": 52,
+          "sigla": "GO",
+          "nome": "Goiás",
+          "regiao": {
+            "id": 5,
+            "sigla": "CO",
+            "nome": "Centro-Oeste"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": 5300108,
+    "nome": "Brasília",
+    "microrregiao": {
+      "id": 53001,
+      "nome": "Brasília",
+      "mesorregiao": {
+        "id": 5301,
+        "nome": "Distrito Federal",
+        "UF": {
+          "id": 53,
+          "sigla": "DF",
+          "nome": "Distrito Federal",
+          "regiao": {
+            "id": 5,
+            "sigla": "CO",
+            "nome": "Centro-Oeste"
+          }
+        }
+      }
+    },
+    "regiao-imediata": {
+      "id": 530001,
+      "nome": "Distrito Federal",
+      "regiao-intermediaria": {
+        "id": 5301,
+        "nome": "Distrito Federal",
+        "UF": {
+          "id": 53,
+          "sigla": "DF",
+          "nome": "Distrito Federal",
+          "regiao": {
+            "id": 5,
+            "sigla": "CO",
+            "nome": "Centro-Oeste"
+          }
+        }
+      }
+    }
+  }
+]
