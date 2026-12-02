@@ -1,7 +1,18 @@
 """Dependency rules between layers, checked statically on the source tree.
 
-core    -> may import nothing else from geosuite except exceptions
-domain  -> may import core and exceptions, never adapters, rendering or the CLI
+Dependencies point inwards (hexagonal architecture)::
+
+    cli -> workflows -> adapters -> ports -> domain -> core
+                     -> reporting ----------> domain
+
+core       pure functions; imports only exceptions
+domain     immutable models and pure services (gazetteer); never I/O
+ports      protocols the application depends on; no implementation
+adapters   HTTP, cache, IBGE...; never workflows, reporting or the CLI
+reporting  writes files from domain objects; never fetches data
+workflows  use cases and the composition root; never the CLI
+
+The CLI may import anything, so it has no rule.
 """
 
 from __future__ import annotations
@@ -13,9 +24,22 @@ import pytest
 
 PACKAGE = Path(__file__).resolve().parents[2] / "src" / "geosuite"
 
+_BASE = {"geosuite.core", "geosuite.domain", "geosuite.exceptions"}
+
 ALLOWED: dict[str, set[str]] = {
     "core": {"geosuite.core", "geosuite.exceptions"},
-    "domain": {"geosuite.core", "geosuite.domain", "geosuite.exceptions"},
+    "domain": _BASE,
+    "ports": {*_BASE, "geosuite.ports"},
+    "adapters": {*_BASE, "geosuite", "geosuite.ports", "geosuite.adapters", "geosuite.log"},
+    "reporting": {*_BASE, "geosuite.reporting", "geosuite.log"},
+    "workflows": {
+        *_BASE,
+        "geosuite.ports",
+        "geosuite.adapters",
+        "geosuite.config",
+        "geosuite.log",
+        "geosuite.workflows",
+    },
 }
 
 
@@ -30,13 +54,30 @@ def _geosuite_imports(path: Path) -> set[str]:
     return {name for name in found if name == "geosuite" or name.startswith("geosuite.")}
 
 
+ROOT = "geosuite"
+
+
 def _allowed(module: str, prefixes: set[str]) -> bool:
-    return any(module == prefix or module.startswith(f"{prefix}.") for prefix in prefixes)
+    """``"geosuite"`` in a rule allows the root module only (``__version__``), not every child."""
+    if module == ROOT:
+        return ROOT in prefixes
+    return any(
+        module == prefix or module.startswith(f"{prefix}.") for prefix in prefixes if prefix != ROOT
+    )
+
+
+def _layer_files(layer: str) -> list[Path]:
+    """A layer is a sub-package (``core/``) or a single module (``ports.py``)."""
+    package = PACKAGE / layer
+    if package.is_dir():
+        return sorted(package.rglob("*.py"))
+    module = PACKAGE / f"{layer}.py"
+    return [module] if module.is_file() else []
 
 
 @pytest.mark.parametrize("layer", sorted(ALLOWED))
 def test_layer_imports_only_allowed_modules(layer: str) -> None:
-    files = sorted((PACKAGE / layer).rglob("*.py"))
+    files = _layer_files(layer)
     assert files, f"layer {layer} has no modules"
     violations = {
         f"{path.relative_to(PACKAGE)} imports {module}"
@@ -45,6 +86,14 @@ def test_layer_imports_only_allowed_modules(layer: str) -> None:
         if not _allowed(module, ALLOWED[layer])
     }
     assert not violations, sorted(violations)
+
+
+def test_inner_layers_never_reach_the_cli_or_adapters() -> None:
+    for layer in ("core", "domain", "ports"):
+        assert not _allowed("geosuite.adapters.http", ALLOWED[layer])
+        assert not _allowed("geosuite.cli", ALLOWED[layer])
+    assert not _allowed("geosuite.workflows.aoi", ALLOWED["adapters"])
+    assert not _allowed("geosuite.adapters.cache", ALLOWED["reporting"])
 
 
 def test_rule_detects_a_forbidden_import(tmp_path: Path) -> None:
