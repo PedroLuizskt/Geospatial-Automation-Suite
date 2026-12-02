@@ -18,6 +18,7 @@ from geosuite import exceptions as exc
         (exc.DataSourceError, 69),
         (exc.EarthEngineError, 69),
         (exc.QuotaExceededError, 75),
+        (exc.ExportError, 73),
     ],
 )
 def test_every_error_derives_from_base_and_has_exit_code(
