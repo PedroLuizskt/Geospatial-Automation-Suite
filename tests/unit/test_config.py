@@ -16,6 +16,8 @@ _VARIABLES = (
     "GEOSUITE_HTTP_TIMEOUT",
     "GEOSUITE_HTTP_RETRIES",
     "GEOSUITE_LOG_LEVEL",
+    "GEOSUITE_AUTHOR",
+    "GEOSUITE_ORGANIZATION",
 )
 
 
@@ -37,6 +39,7 @@ def test_defaults() -> None:
     assert settings.cache_dir.name in {"geosuite", "Cache"}
     assert settings.cache_ttl == timedelta(days=30)
     assert (settings.http_timeout, settings.http_retries) == (30.0, 3)
+    assert (settings.author, settings.organization) == (None, None)
 
 
 def test_environment_variables_override_defaults(
@@ -133,3 +136,13 @@ def test_get_settings_is_cached_until_cleared(monkeypatch: pytest.MonkeyPatch) -
     assert config.get_settings() is first
     config.get_settings.cache_clear()
     assert config.get_settings().ee_project == "changed"
+
+
+def test_stamp_fields_come_from_the_environment_and_blank_means_unset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GEOSUITE_AUTHOR", "  Pedro Luiz  ")
+    monkeypatch.setenv("GEOSUITE_ORGANIZATION", "   ")
+    settings = config.load_settings()
+    assert settings.author == "Pedro Luiz"
+    assert settings.organization is None

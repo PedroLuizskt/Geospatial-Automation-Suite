@@ -5,9 +5,11 @@ The ``geosuite`` console script calls :func:`run`, which turns every
 exception's exit code instead of a traceback.
 
 Commands:
-    info  Runtime environment, settings in effect and optional extras.
-    aoi   Resolve a region, state, municipality or the Legal Amazon and fetch
-          its official IBGE boundary (``geosuite aoi municipality --help``).
+    info    Runtime environment, settings in effect and optional extras.
+    aoi     Resolve a region, state, municipality or the Legal Amazon and fetch
+            its official IBGE boundary (``geosuite aoi municipality --help``).
+    report  Cartographic products; ``report location`` draws the location map
+            of a unit as PDF, PNG, JSON and KMZ (``geosuite report location --help``).
 
 Data (summaries) goes to stdout and log lines ([INFO], [OK], [AVISO], [ERRO])
 to stderr, so ``geosuite aoi ... > summary.txt`` keeps only the data.
@@ -34,8 +36,18 @@ from geosuite.domain.aoi import AOI
 from geosuite.exceptions import ExportError, GeoSuiteError
 from geosuite.log import configure_logging, get_logger
 from geosuite.ports import CachePolicy
+from geosuite.rendering.basemaps import Basemap
+from geosuite.rendering.labels import Language
+from geosuite.rendering.styles import PaperSize
 from geosuite.reporting.exporters import vector_driver, write_aois
 from geosuite.workflows.aoi import AOIService, open_aoi_service
+from geosuite.workflows.location_map import (
+    LocationMap,
+    LocationMapOptions,
+    LocationMapService,
+    export_location_map,
+    open_location_service,
+)
 
 log = get_logger(__name__)
 
@@ -72,6 +84,21 @@ aoi_app = typer.Typer(
     no_args_is_help=True,
 )
 app.add_typer(aoi_app, name="aoi")
+report_app = typer.Typer(
+    help="Cartographic products for a territorial unit (alias: relatorio).",
+    no_args_is_help=True,
+)
+location_app = typer.Typer(
+    help=(
+        "Location map: the unit over a satellite basemap with graticule, scale and "
+        "north arrow, situation maps, statistics, legend and stamp (alias: localizacao)."
+    ),
+    no_args_is_help=True,
+)
+app.add_typer(report_app, name="report")
+app.add_typer(report_app, name="relatorio", hidden=True)
+report_app.add_typer(location_app, name="location")
+report_app.add_typer(location_app, name="localizacao", hidden=True)
 
 
 def _version_callback(value: bool) -> None:
@@ -152,6 +179,8 @@ def info() -> None:
     typer.echo(f"cache ttl  {ttl}")
     typer.echo(f"http       timeout {settings.http_timeout:g} s, {settings.http_retries} retries")
     typer.echo(f"log level  {settings.log_level}")
+    typer.echo(f"author     {settings.author or '(not set: GEOSUITE_AUTHOR)'}")
+    typer.echo(f"org        {settings.organization or '(not set: GEOSUITE_ORGANIZATION)'}")
     for extra in OPTIONAL_EXTRAS:
         typer.echo(f"extra[{extra.extra}]  {extra.distribution}: {extra_status(extra)}")
 
@@ -168,7 +197,7 @@ OutputOption = Annotated[
     typer.Option(
         "--output",
         "-o",
-        help="Also write the boundary to a file: .gpkg, .geojson, .fgb or .shp.",
+        help="Also write the boundary to a file: .gpkg, .geojson, .fgb, .shp, .kml or .kmz.",
         dir_okay=False,
     ),
 ]
@@ -324,6 +353,189 @@ aoi_app.command("municipio", hidden=True)(aoi_municipality)
 aoi_app.command("estado", hidden=True)(aoi_state)
 aoi_app.command("regiao", hidden=True)(aoi_region)
 aoi_app.command("amazonia-legal", hidden=True)(aoi_legal_amazon)
+
+
+# ---------------------------------------------------------------------------
+# geosuite report location
+# ---------------------------------------------------------------------------
+PdfOption = Annotated[
+    Path | None,
+    typer.Option(
+        "--output",
+        "-o",
+        help="PDF to write; PNG, JSON and KMZ beside it (default: outputs/<unit>_localizacao.pdf).",
+        dir_okay=False,
+    ),
+]
+PngOption = Annotated[bool, typer.Option("--png/--no-png", help="Also write a 200 dpi PNG.")]
+JsonOption = Annotated[
+    bool, typer.Option("--json/--no-json", help="Also write the statistics as JSON.")
+]
+KmzOption = Annotated[bool, typer.Option("--kmz", help="Also write the boundary as KMZ.")]
+BasemapOption = Annotated[
+    Basemap, typer.Option("--basemap", help="Background of the main map (tiles are cached).")
+]
+PaperOption = Annotated[
+    PaperSize, typer.Option("--paper", help="Landscape page; ief-tr is the 24 x 17 in v1 sheet.")
+]
+LangOption = Annotated[
+    Language, typer.Option("--lang", help="Language of the map: pt (default) or en.")
+]
+OUTPUT_DIR = Path("outputs")
+_FILE_SUFFIX = {Language.PT_BR: "localizacao", Language.EN: "location"}
+
+
+class LocationRequest(NamedTuple):
+    """Options shared by the ``report location`` commands."""
+
+    output: Path | None
+    png: bool
+    json: bool
+    kmz: bool
+    basemap: Basemap
+    paper: PaperSize
+    lang: Language
+    quality: MeshQuality
+    refresh: bool
+    offline: bool
+
+
+def default_pdf_path(slug: str, lang: Language) -> Path:
+    """Return ``outputs/<slug>_localizacao.pdf`` (``_location.pdf`` in English)."""
+    return OUTPUT_DIR / f"{slug}_{_FILE_SUFFIX[lang]}.pdf"
+
+
+def _location_summary(result: LocationMap, files: list[Path]) -> list[str]:
+    aoi, frame = result.aoi, result.sheet.frame
+    unit = aoi.unit
+    lines = [
+        f"unit       {unit.label} ({unit.kind}, code {unit.code})",
+        f"area       {result.summary.area_ha:,.1f} ha (geodesic, GRS80 ellipsoid)",
+        f"map        1:{frame.scale_denominator:,} on {result.options.paper.display_name}, "
+        f"{crs_label(frame.crs)}",
+        f"basemap    {frame.attribution or 'none'}",
+    ]
+    lines += [f"{path.suffix.lstrip('.'):<10} {path}" for path in files]
+    return lines
+
+
+def _run_location(fetch: Callable[[LocationMapService], AOI], request: LocationRequest) -> None:
+    """Shared body of the ``report location`` commands: fetch, render, export, print."""
+    policy = cache_policy(refresh=request.refresh, offline=request.offline)
+    if request.output is not None and request.output.suffix.lower() != ".pdf":
+        raise typer.BadParameter(
+            "the map is written as PDF: use a .pdf name", param_hint="--output"
+        )
+    settings = load_settings()
+    configure_logging(settings.log_level)
+    options = LocationMapOptions(
+        paper=request.paper,
+        basemap=request.basemap,
+        lang=request.lang,
+        author=settings.author,
+        organization=settings.organization,
+        tile_cache=settings.cache_dir / "tiles",
+    )
+    with open_location_service(settings, policy=policy, quality=request.quality) as service:
+        aoi = fetch(service)
+        result = service.build(aoi, options)
+    pdf = request.output or default_pdf_path(aoi.unit.slug, request.lang)
+    files = export_location_map(result, pdf, png=request.png, json=request.json, kmz=request.kmz)
+    log.success("%s: location map written (%d file(s))", aoi.label, len(files))
+    for line in _location_summary(result, files):
+        typer.echo(line)
+
+
+@location_app.command("municipality")
+def location_municipality(  # noqa: PLR0913, PLR0917 - one parameter per CLI option
+    query: Annotated[str, typer.Argument(help="Name ('Juiz de Fora') or 7-digit IBGE code.")],
+    uf: UfOption = None,
+    output: PdfOption = None,
+    png: PngOption = True,
+    json: JsonOption = True,
+    kmz: KmzOption = False,
+    basemap: BasemapOption = Basemap.ESRI,
+    paper: PaperOption = PaperSize.A3,
+    lang: LangOption = Language.PT_BR,
+    quality: QualityOption = MeshQuality.MAXIMA,
+    refresh: RefreshOption = False,
+    offline: OfflineOption = False,
+) -> None:
+    """Location map of a municipality by name or IBGE code (alias: municipio)."""
+    request = LocationRequest(
+        output, png, json, kmz, basemap, paper, lang, quality, refresh, offline
+    )
+    _run_location(
+        lambda service: service.aois.boundary(service.aois.municipality(query, uf)), request
+    )
+
+
+@location_app.command("state")
+def location_state(  # noqa: PLR0913, PLR0917 - one parameter per CLI option
+    query: Annotated[str, typer.Argument(help="Acronym (MG), IBGE code (31) or name.")],
+    output: PdfOption = None,
+    png: PngOption = True,
+    json: JsonOption = True,
+    kmz: KmzOption = False,
+    basemap: BasemapOption = Basemap.ESRI,
+    paper: PaperOption = PaperSize.A3,
+    lang: LangOption = Language.PT_BR,
+    quality: QualityOption = MeshQuality.MAXIMA,
+    refresh: RefreshOption = False,
+    offline: OfflineOption = False,
+) -> None:
+    """Location map of a state (alias: estado)."""
+    request = LocationRequest(
+        output, png, json, kmz, basemap, paper, lang, quality, refresh, offline
+    )
+    _run_location(lambda service: service.aois.boundary(service.aois.state(query)), request)
+
+
+@location_app.command("region")
+def location_region(  # noqa: PLR0913, PLR0917 - one parameter per CLI option
+    query: Annotated[str, typer.Argument(help="Name (Sudeste), IBGE code (3) or acronym (SE).")],
+    output: PdfOption = None,
+    png: PngOption = True,
+    json: JsonOption = True,
+    kmz: KmzOption = False,
+    basemap: BasemapOption = Basemap.ESRI,
+    paper: PaperOption = PaperSize.A3,
+    lang: LangOption = Language.PT_BR,
+    quality: QualityOption = MeshQuality.MAXIMA,
+    refresh: RefreshOption = False,
+    offline: OfflineOption = False,
+) -> None:
+    """Location map of a macro-region (alias: regiao)."""
+    request = LocationRequest(
+        output, png, json, kmz, basemap, paper, lang, quality, refresh, offline
+    )
+    _run_location(lambda service: service.aois.boundary(service.aois.region(query)), request)
+
+
+@location_app.command("legal-amazon")
+def location_legal_amazon(  # noqa: PLR0913, PLR0917 - one parameter per CLI option
+    output: PdfOption = None,
+    png: PngOption = True,
+    json: JsonOption = True,
+    kmz: KmzOption = False,
+    basemap: BasemapOption = Basemap.ESRI,
+    paper: PaperOption = PaperSize.A3,
+    lang: LangOption = Language.PT_BR,
+    quality: QualityOption = MeshQuality.MAXIMA,
+    refresh: RefreshOption = False,
+    offline: OfflineOption = False,
+) -> None:
+    """Location map of the Legal Amazon, LC 124/2007 art. 2 (alias: amazonia-legal)."""
+    request = LocationRequest(
+        output, png, json, kmz, basemap, paper, lang, quality, refresh, offline
+    )
+    _run_location(lambda service: service.aois.legal_amazon(), request)
+
+
+location_app.command("municipio", hidden=True)(location_municipality)
+location_app.command("estado", hidden=True)(location_state)
+location_app.command("regiao", hidden=True)(location_region)
+location_app.command("amazonia-legal", hidden=True)(location_legal_amazon)
 
 
 def run(argv: Sequence[str] | None = None) -> None:
