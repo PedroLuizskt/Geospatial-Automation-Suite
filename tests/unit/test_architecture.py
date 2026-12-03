@@ -4,12 +4,14 @@ Dependencies point inwards (hexagonal architecture)::
 
     cli -> workflows -> adapters -> ports -> domain -> core
                      -> reporting ----------> domain
+                     -> rendering ----------> domain
 
 core       pure functions; imports only exceptions
 domain     immutable models and pure services (gazetteer); never I/O
 ports      protocols the application depends on; no implementation
 adapters   HTTP, cache, IBGE...; never workflows, reporting or the CLI
-reporting  writes files from domain objects; never fetches data
+reporting  writes files from domain objects and figures; never fetches data
+rendering  draws maps (matplotlib) from geometries; never fetches data or writes files
 workflows  use cases and the composition root; never the CLI
 
 The CLI may import anything, so it has no rule.
@@ -32,12 +34,16 @@ ALLOWED: dict[str, set[str]] = {
     "ports": {*_BASE, "geosuite.ports"},
     "adapters": {*_BASE, "geosuite", "geosuite.ports", "geosuite.adapters", "geosuite.log"},
     "reporting": {*_BASE, "geosuite.reporting", "geosuite.log"},
+    "rendering": {*_BASE, "geosuite.rendering", "geosuite.log"},
     "workflows": {
         *_BASE,
+        "geosuite",
         "geosuite.ports",
         "geosuite.adapters",
         "geosuite.config",
         "geosuite.log",
+        "geosuite.reporting",
+        "geosuite.rendering",
         "geosuite.workflows",
     },
 }
@@ -94,6 +100,8 @@ def test_inner_layers_never_reach_the_cli_or_adapters() -> None:
         assert not _allowed("geosuite.cli", ALLOWED[layer])
     assert not _allowed("geosuite.workflows.aoi", ALLOWED["adapters"])
     assert not _allowed("geosuite.adapters.cache", ALLOWED["reporting"])
+    assert not _allowed("geosuite.adapters.http", ALLOWED["rendering"])
+    assert not _allowed("geosuite.reporting.documents", ALLOWED["rendering"])
 
 
 def test_rule_detects_a_forbidden_import(tmp_path: Path) -> None:
