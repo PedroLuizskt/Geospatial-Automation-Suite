@@ -29,8 +29,8 @@ The v1 scripts proved the idea, turning days of manual GIS work into minutes, bu
 | 0 | Audit of v1 and roadmap | Done |
 | 1 | Repository foundation: packaging, tooling and CI | Done |
 | 2 | Domain model and pure core (CRS, areas, Legal Reserve rules) | Done |
-| 3 | Territorial units from the IBGE APIs | In progress |
-| 4 | Reusable cartographic layout | Planned |
+| 3 | Territorial units from the IBGE APIs | Done |
+| 4 | Reusable cartographic layout | In progress |
 | 5 | Earth Engine gateway and MapBiomas land cover | Planned |
 | 6 | Remaining Earth Engine analyses | Planned |
 | 7 | Vector analyses via IBGE WFS and ANA services | Planned |
@@ -102,8 +102,26 @@ geosuite aoi legal-amazon -o amazonia_legal.gpkg   # LC 124/2007: 8 states + Mar
 - Names match regardless of accents, case, hyphens and apostrophes ("olhos d agua" finds Olhos-d'Água/MG); a typo gets suggestions.
 - Every download goes through a disk cache with a configurable lifetime; `--refresh` downloads again and `--offline` never touches the network.
 - Transient failures (timeouts, HTTP 429/5xx) are retried with exponential backoff; final failures print one `[ERRO]` line with a `sysexits` exit code.
-- Outputs: `.gpkg`, `.geojson`, `.fgb` or `.shp`, in SIRGAS 2000 (EPSG:4674), with the geodesic area and the source citation in the attribute table.
+- Outputs: `.gpkg`, `.geojson`, `.fgb` or `.shp`, in SIRGAS 2000 (EPSG:4674), with the geodesic area and the source citation in the attribute table; `.kml` and `.kmz` (longitude/latitude, WGS 84) for Google Earth.
 - Portuguese aliases: `municipio`, `estado`, `regiao`, `amazonia-legal`.
+
+## Location maps
+
+`geosuite report location` draws the location map of any of those units, in the layout of the v1 maps made for the IEF-MG terms of reference:
+
+```bash
+geosuite report location municipality "Juiz de Fora" --uf MG          # outputs/mg-3136702-juiz-de-fora_localizacao.pdf + .png + .json
+geosuite report location state PA --paper ief-tr --kmz                # 24 x 17 in sheet, plus the boundary as KMZ
+geosuite report location region Sudeste --basemap osm --lang en
+geosuite report location legal-amazon --basemap none -o amazonia.pdf
+```
+
+- **Measured, not assumed.** The map is drawn in a metric CRS (UTM, or SIRGAS 2000 / Brazil Albers for large areas) and keeps the exact paper size, so the printed scale (`1:N`) is the ground width over the printed width of the frame. The scale bar is measured on the ellipsoid at the map center and the north arrow points to true north, rotated by the meridian convergence.
+- **Sheet.** Esri World Imagery or OpenStreetMap basemap (tiles at a zoom chosen for the print resolution, cached on disk; the map is still drawn, with an `[AVISO]`, if the tile server cannot be reached), lat/lon graticule in degrees, minutes and seconds, situation maps (Brazil, and the state for a municipality), statistics, legend and a technical stamp that cites every source.
+- **Statistics.** Geodesic area and perimeter on GRS80, area-weighted centroid, extent and share inside the Legal Amazon; the same numbers go to the JSON written next to the PDF.
+- **Paper and language.** `--paper a4|a3|a2|a1|ief-tr` (A3 by default; fonts follow the page) and `--lang pt|en`. PDF at 300 dpi with editable text, PNG at 200 dpi.
+- **Stamp.** Author and organization come from `GEOSUITE_AUTHOR` and `GEOSUITE_ORGANIZATION` and are left out when not set.
+- Portuguese aliases: `geosuite relatorio localizacao municipio|estado|regiao|amazonia-legal`.
 
 ## Domain model (preview)
 
@@ -145,6 +163,8 @@ Settings are read from environment variables prefixed with `GEOSUITE_` or from a
 | `GEOSUITE_HTTP_TIMEOUT` | HTTP read timeout, in seconds | `30` |
 | `GEOSUITE_HTTP_RETRIES` | Retries after a timeout or HTTP 429/5xx | `3` |
 | `GEOSUITE_LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING` or `ERROR` | `INFO` |
+| `GEOSUITE_AUTHOR` | Name printed in the stamp of maps | not set |
+| `GEOSUITE_ORGANIZATION` | Organization printed in the stamp of maps | not set |
 
 ## Running the v1 scripts
 
