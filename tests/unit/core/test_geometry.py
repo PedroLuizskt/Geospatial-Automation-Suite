@@ -22,6 +22,8 @@ from geosuite.core.geometry import (
     area_ha,
     area_m2,
     bounds_in,
+    centroid_lonlat,
+    perimeter_m,
     to_polygonal,
     transform_geometry,
 )
@@ -220,3 +222,48 @@ def test_area_is_additive(lon: float, lat: float, split: float) -> None:
     assert area_m2(west, SIRGAS) + area_m2(east, SIRGAS) == pytest.approx(
         area_m2(cell, SIRGAS), rel=1e-9
     )
+
+
+# --- perimeter and centroid -------------------------------------------------
+def test_perimeter_of_a_one_degree_cell_at_the_equator() -> None:
+    # Two meridian arcs of 1 degree, the equator and the parallel at 1 degree N.
+    expected = 2 * 110_574.4 + 111_319.5 + 111_302.6
+    assert perimeter_m(box(0, 0, 1, 1), SIRGAS) == pytest.approx(expected, rel=1e-4)
+
+
+def test_perimeter_counts_holes_and_every_part() -> None:
+    outer = box(-44.0, -20.0, -43.0, -19.0)
+    hole = box(-43.6, -19.6, -43.4, -19.4)
+    with_hole = outer.difference(hole)
+    two_parts = MultiPolygon([outer, box(-42.0, -20.0, -41.0, -19.0)])
+    assert perimeter_m(with_hole, SIRGAS) == pytest.approx(
+        perimeter_m(outer, SIRGAS) + perimeter_m(hole, SIRGAS)
+    )
+    assert perimeter_m(two_parts, SIRGAS) == pytest.approx(
+        perimeter_m(outer, SIRGAS) + perimeter_m(box(-42.0, -20.0, -41.0, -19.0), SIRGAS)
+    )
+
+
+def test_perimeter_does_not_depend_on_the_input_crs() -> None:
+    cell = box(-43.6, -21.9, -43.2, -21.6)
+    projected = transform_geometry(cell, SIRGAS, "EPSG:31983")
+    assert perimeter_m(projected, "EPSG:31983") == pytest.approx(
+        perimeter_m(cell, SIRGAS), rel=1e-6
+    )
+
+
+def test_perimeter_needs_a_geodetic_datum() -> None:
+    with pytest.raises(CRSError, match="no geodetic datum"):
+        perimeter_m(box(0, 0, 1, 1), "EPSG:5703")
+
+
+def test_centroid_of_a_symmetric_cell_is_its_center() -> None:
+    lon, lat = centroid_lonlat(box(-44.0, -20.0, -43.0, -19.0), SIRGAS)
+    assert lon == pytest.approx(-43.5, abs=1e-6)
+    assert lat == pytest.approx(-19.5, abs=1e-3)  # equal-area weighting, not the midpoint
+
+
+def test_centroid_weights_parts_by_area() -> None:
+    big, small = box(-44.0, -20.0, -43.0, -19.0), box(-40.0, -20.0, -39.9, -19.9)
+    lon, _ = centroid_lonlat(MultiPolygon([big, small]), SIRGAS)
+    assert -43.5 < lon < -43.4

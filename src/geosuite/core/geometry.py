@@ -11,7 +11,8 @@ offers two exact methods:
   (EPSG:10857), the method IBGE uses for official areas.
 
 For geometries with dense vertices, as in real boundaries, both agree to
-better than one part in a million.
+better than one part in a million. Perimeters (:func:`perimeter_m`) are geodesic
+too, and centroids (:func:`centroid_lonlat`) are area-weighted in Brazil Albers.
 """
 
 from __future__ import annotations
@@ -139,6 +140,18 @@ def _geodesic_area(polygons: Polygonal, geod: Geod) -> float:
     return total
 
 
+def _on_ellipsoid(polygonal: Polygonal, crs: CRSLike) -> tuple[Geod, Polygonal]:
+    """Return the ellipsoid of ``crs`` and the geometry in its geodetic lon/lat."""
+    source = normalize_crs(crs)
+    geographic = source.geodetic_crs
+    if geographic is None:
+        raise CRSError(f"CRS {source.name!r} has no geodetic datum to measure on")
+    geod = geographic.get_geod()
+    if geod is None:  # pragma: no cover - every EPSG geodetic CRS defines an ellipsoid
+        raise CRSError(f"CRS {geographic.name!r} has no ellipsoid")
+    return geod, to_polygonal(transform_geometry(polygonal, source, geographic))
+
+
 def area_m2(
     geometry: BaseGeometry,
     crs: CRSLike,
@@ -159,17 +172,10 @@ def area_m2(
         CRSError: If the CRS is invalid or has no ellipsoid.
     """
     polygonal = to_polygonal(geometry)
-    source = normalize_crs(crs)
     if method is AreaMethod.EQUAL_AREA:
-        return float(transform_geometry(polygonal, source, BRAZIL_ALBERS).area)
-    geographic = source.geodetic_crs
-    if geographic is None:
-        raise CRSError(f"CRS {source.name!r} has no geodetic datum to measure areas on")
-    geod = geographic.get_geod()
-    if geod is None:  # pragma: no cover - every EPSG geodetic CRS defines an ellipsoid
-        raise CRSError(f"CRS {geographic.name!r} has no ellipsoid")
-    lonlat = transform_geometry(polygonal, source, geographic)
-    return _geodesic_area(to_polygonal(lonlat), geod)
+        return float(transform_geometry(polygonal, crs, BRAZIL_ALBERS).area)
+    geod, lonlat = _on_ellipsoid(polygonal, crs)
+    return _geodesic_area(lonlat, geod)
 
 
 def area_ha(
@@ -179,3 +185,41 @@ def area_ha(
 ) -> float:
     """Measure the area of a polygonal geometry in hectares (see :func:`area_m2`)."""
     return area_m2(geometry, crs, method) / SQUARE_METERS_PER_HECTARE
+
+
+def perimeter_m(geometry: BaseGeometry, crs: CRSLike) -> float:
+    """Measure the geodesic length of every ring (outer boundaries and holes), in meters.
+
+    Args:
+        geometry: A Polygon or MultiPolygon (other inputs are repaired first).
+        crs: CRS of ``geometry``.
+
+    Returns:
+        The sum of the ring lengths on the ellipsoid of ``crs``.
+
+    Raises:
+        GeometryError: If the geometry has no area.
+        CRSError: If the CRS is invalid or has no ellipsoid.
+    """
+    geod, lonlat = _on_ellipsoid(to_polygonal(geometry), crs)
+    total = 0.0
+    for polygon in _iter_polygons(lonlat):
+        for ring in (polygon.exterior, *polygon.interiors):
+            lons, lats = ring.xy
+            total += float(geod.line_length(lons, lats))
+    return total
+
+
+def centroid_lonlat(geometry: BaseGeometry, crs: CRSLike) -> tuple[float, float]:
+    """Return the area-weighted centroid as ``(lon, lat)`` in SIRGAS 2000 degrees.
+
+    The centroid is computed in Brazil Albers (equal-area), so each part of a
+    MultiPolygon weighs by its true area, then converted to longitude/latitude.
+    It may fall outside a concave or multi-part geometry.
+
+    Raises:
+        GeometryError: If the geometry has no area.
+    """
+    projected = transform_geometry(to_polygonal(geometry), crs, BRAZIL_ALBERS)
+    center = transform_geometry(projected.centroid, BRAZIL_ALBERS, SIRGAS2000_GEOGRAPHIC)
+    return (float(shapely.get_x(center)), float(shapely.get_y(center)))
