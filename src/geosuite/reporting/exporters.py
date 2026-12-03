@@ -1,4 +1,4 @@
-"""Vector export of areas of interest: GeoPackage, GeoJSON, FlatGeobuf or Shapefile.
+"""Vector export of areas of interest: GeoPackage, GeoJSON, FlatGeobuf, Shapefile, KML or KMZ.
 
 The format follows the file extension. Every file gets one feature per AOI with
 the same attribute table, short enough for the 10-character Shapefile limit:
@@ -15,7 +15,9 @@ accessed  Date the boundary was downloaded (ISO 8601)
 ========  ==========================================================
 
 GeoPandas and GDAL are imported only when a file is written, so commands that
-never export do not pay their start-up time.
+never export do not pay their start-up time. KML and KMZ are written by
+:mod:`geosuite.reporting.kml` without GDAL, whose KMZ support depends on how it
+was built.
 """
 
 from __future__ import annotations
@@ -36,8 +38,12 @@ VECTOR_DRIVERS: Final[dict[str, str]] = {
     ".json": "GeoJSON",
     ".fgb": "FlatGeobuf",
     ".shp": "ESRI Shapefile",
+    ".kml": "KML",
+    ".kmz": "KMZ",
 }
-"""Supported extensions and the GDAL driver that writes each one."""
+"""Supported extensions and the driver that writes each one (GDAL, or geosuite for KML/KMZ)."""
+
+KML_DRIVERS: Final = frozenset({"KML", "KMZ"})
 
 AREA_DECIMALS: Final = 4
 
@@ -77,8 +83,9 @@ def aoi_attributes(aoi: AOI) -> dict[str, Any]:
 def write_aois(aois: Sequence[AOI], path: Path) -> Path:
     """Write one feature per AOI to a vector file, replacing it if it exists.
 
-    All AOIs must share a CRS; the file is written in that CRS. In a GeoPackage
-    the layer is named after the first AOI (e.g. ``mg-3136702-juiz-de-fora``).
+    All AOIs must share a CRS; the file is written in that CRS, except KML and
+    KMZ, which are always longitude/latitude on WGS 84. In a GeoPackage the
+    layer is named after the first AOI (e.g. ``mg-3136702-juiz-de-fora``).
 
     Args:
         aois: Areas of interest to write, at least one.
@@ -94,6 +101,10 @@ def write_aois(aois: Sequence[AOI], path: Path) -> Path:
     if not aois:
         raise ExportError("Nothing to write: no area of interest was given")
     driver = vector_driver(path)
+    if driver in KML_DRIVERS:
+        from geosuite.reporting import kml  # noqa: PLC0415 - kml imports this module
+
+        return kml.write_kmz(aois, path) if driver == "KMZ" else kml.write_kml(aois, path)
     crs_values = {aoi.crs for aoi in aois}
     if len(crs_values) > 1:
         raise ExportError(f"Cannot write AOIs in different CRSs to one file: {sorted(crs_values)}")

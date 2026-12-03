@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import zipfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -233,12 +234,23 @@ def test_refresh_and_offline_are_exclusive(capsys: pytest.CaptureFixture[str]) -
 def test_unsupported_output_is_rejected_before_any_download(
     ibge: respx.MockRouter, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    code, _, err = run(["aoi", "municipality", "3136702", "-o", "jf.kml"], capsys)
+    code, _, err = run(["aoi", "municipality", "3136702", "-o", "jf.gpx"], capsys)
     assert code == 2
     words = err.split()  # Rich wraps the usage error inside a box
     assert "unsupported" in words
-    assert ".kml;" in words
+    assert ".gpx;" in words
     assert ibge["list"].call_count == 0
+
+
+@pytest.mark.usefixtures("ibge")
+def test_municipality_to_kmz_for_google_earth(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, out, _ = run(["aoi", "municipio", "3136702", "-o", "jf.kmz"], capsys)
+    assert code == 0
+    assert "output     jf.kmz" in out
+    with zipfile.ZipFile(tmp_path / "jf.kmz") as archive:
+        assert b"<name>Juiz de Fora/MG</name>" in archive.read("doc.kml")
 
 
 def test_offline_with_an_empty_cache(capsys: pytest.CaptureFixture[str]) -> None:
