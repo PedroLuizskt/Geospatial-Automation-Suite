@@ -29,8 +29,8 @@ Os scripts da v1 provaram a ideia, transformando dias de trabalho manual de SIG 
 | 0 | Auditoria da v1 e roadmap | Concluída |
 | 1 | Fundação do repositório: empacotamento, ferramentas e CI | Concluída |
 | 2 | Modelo de domínio e núcleo puro (CRS, áreas, regras de Reserva Legal) | Concluída |
-| 3 | Unidades territoriais pelas APIs do IBGE | Em andamento |
-| 4 | Layout cartográfico reutilizável | Planejada |
+| 3 | Unidades territoriais pelas APIs do IBGE | Concluída |
+| 4 | Layout cartográfico reutilizável | Em andamento |
 | 5 | Gateway do Earth Engine e uso do solo do MapBiomas | Planejada |
 | 6 | Demais análises no Earth Engine | Planejada |
 | 7 | Análises vetoriais via WFS do IBGE e serviços da ANA | Planejada |
@@ -102,8 +102,26 @@ geosuite aoi amazonia-legal -o amazonia_legal.gpkg   # LC 124/2007: 8 estados + 
 - Os nomes casam sem depender de acentos, maiúsculas, hífens e apóstrofos ("olhos d agua" encontra Olhos-d'Água/MG); um erro de digitação recebe sugestões.
 - Todo download passa por um cache em disco com validade configurável; `--refresh` baixa de novo e `--offline` nunca acessa a rede.
 - Falhas transitórias (timeout, HTTP 429/5xx) são repetidas com espera exponencial; a falha final vira uma linha `[ERRO]` com código de saída no padrão `sysexits`.
-- Saídas: `.gpkg`, `.geojson`, `.fgb` ou `.shp`, em SIRGAS 2000 (EPSG:4674), com a área geodésica e a citação da fonte na tabela de atributos.
+- Saídas: `.gpkg`, `.geojson`, `.fgb` ou `.shp`, em SIRGAS 2000 (EPSG:4674), com a área geodésica e a citação da fonte na tabela de atributos; `.kml` e `.kmz` (longitude/latitude, WGS 84) para o Google Earth.
 - Os comandos também têm nomes em inglês: `municipality`, `state`, `region`, `legal-amazon`.
+
+## Mapas de localização
+
+O comando `geosuite relatorio localizacao` desenha o mapa de localização de qualquer uma dessas unidades, no layout dos mapas da v1 feitos para os termos de referência do IEF-MG:
+
+```bash
+geosuite relatorio localizacao municipio "Juiz de Fora" --uf MG       # outputs/mg-3136702-juiz-de-fora_localizacao.pdf + .png + .json
+geosuite relatorio localizacao estado PA --paper ief-tr --kmz         # folha de 24 x 17 pol., mais o limite em KMZ
+geosuite relatorio localizacao regiao Sudeste --basemap osm --lang en
+geosuite relatorio localizacao amazonia-legal --basemap none -o amazonia.pdf
+```
+
+- **Medido, não suposto.** O mapa é desenhado em um CRS métrico (UTM, ou SIRGAS 2000 / Brazil Albers para áreas grandes) e mantém o tamanho exato do papel, de modo que a escala impressa (`1:N`) é a largura no terreno dividida pela largura impressa do quadro. A barra de escala é medida no elipsoide, no centro do mapa, e a seta aponta para o norte verdadeiro, girada pela convergência meridiana.
+- **Folha.** Mapa de fundo Esri World Imagery ou OpenStreetMap (tiles em zoom escolhido pela resolução de impressão, com cache em disco; se o servidor de tiles estiver fora do ar, o mapa sai sem fundo e com um `[AVISO]`), grade de coordenadas em graus, minutos e segundos, mapas de situação (Brasil e, para um município, o estado), quadro de estatísticas, legenda e carimbo técnico que cita todas as fontes.
+- **Estatísticas.** Área e perímetro geodésicos no GRS80, centroide ponderado pela área, extensão e fração dentro da Amazônia Legal; os mesmos números vão para o JSON gravado ao lado do PDF.
+- **Papel e idioma.** `--paper a4|a3|a2|a1|ief-tr` (A3 por padrão; as fontes acompanham a folha) e `--lang pt|en`. PDF em 300 dpi com texto editável e PNG em 200 dpi.
+- **Carimbo.** Responsável e instituição vêm de `GEOSUITE_AUTHOR` e `GEOSUITE_ORGANIZATION` e ficam de fora quando não definidos.
+- Os comandos também têm nomes em inglês: `geosuite report location municipality|state|region|legal-amazon`.
 
 ## Modelo de domínio (prévia)
 
@@ -145,6 +163,8 @@ As configurações são lidas de variáveis de ambiente com o prefixo `GEOSUITE_
 | `GEOSUITE_HTTP_TIMEOUT` | Tempo máximo de leitura HTTP, em segundos | `30` |
 | `GEOSUITE_HTTP_RETRIES` | Novas tentativas após timeout ou HTTP 429/5xx | `3` |
 | `GEOSUITE_LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING` ou `ERROR` | `INFO` |
+| `GEOSUITE_AUTHOR` | Responsável impresso no carimbo dos mapas | não definido |
+| `GEOSUITE_ORGANIZATION` | Instituição impressa no carimbo dos mapas | não definido |
 
 ## Executando os scripts da v1
 

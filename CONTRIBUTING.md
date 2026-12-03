@@ -57,4 +57,5 @@ HTTP adapters are tested with [respx](https://lundberg.github.io/respx/) against
 - Log lines use the markers `[INFO]`, `[OK]`, `[AVISO]` and `[ERRO]`.
 - The repository versions code, never data. Rasters, shapefiles, GeoPackages, Parquet and PDFs stay out of git; small fixtures (under 50 KB, recorded or hand-made) go in `tests/fixtures/`.
 - No emojis in code, comments, logs or documentation.
+- Maps use Matplotlib's object-oriented API (`matplotlib.figure.Figure`), never `pyplot`, and are saved at their exact paper size, never with `bbox_inches="tight"`, which would change the printed scale. Tests render on the Agg backend and never download basemap tiles.
 - `legacy/` is frozen reference code. Do not edit it.
