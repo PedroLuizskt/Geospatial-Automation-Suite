@@ -29,6 +29,8 @@ def _restore_logging_and_settings(
         "GEOSUITE_HTTP_TIMEOUT",
         "GEOSUITE_HTTP_RETRIES",
         "GEOSUITE_LOG_LEVEL",
+        "GEOSUITE_AUTHOR",
+        "GEOSUITE_ORGANIZATION",
     ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.chdir(tmp_path)
@@ -61,6 +63,9 @@ def test_cli_help_lists_the_commands() -> None:
     assert result.exit_code == 0
     assert "info" in result.stdout
     assert "aoi" in result.stdout
+    assert "report" in result.stdout
+    commands = [line.split()[1] for line in result.stdout.splitlines() if line.startswith("│ ")]
+    assert "relatorio" not in commands  # Portuguese aliases work but stay out of the list
 
 
 def test_cli_without_arguments_shows_help() -> None:
@@ -93,6 +98,16 @@ def test_cli_info_reports_a_cache_that_never_expires(monkeypatch: pytest.MonkeyP
 def test_cli_info_without_project_shows_how_to_set_it() -> None:
     result = runner.invoke(cli.app, ["info"])
     assert "(not set: GEOSUITE_EE_PROJECT)" in result.stdout
+    assert "author     (not set: GEOSUITE_AUTHOR)" in result.stdout
+    assert "org        (not set: GEOSUITE_ORGANIZATION)" in result.stdout
+
+
+def test_cli_info_shows_the_stamp_fields(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GEOSUITE_AUTHOR", "Pedro Luiz")
+    monkeypatch.setenv("GEOSUITE_ORGANIZATION", "geosuite portfolio")
+    result = runner.invoke(cli.app, ["info"])
+    assert "author     Pedro Luiz" in result.stdout
+    assert "org        geosuite portfolio" in result.stdout
 
 
 def test_run_turns_domain_errors_into_exit_codes(

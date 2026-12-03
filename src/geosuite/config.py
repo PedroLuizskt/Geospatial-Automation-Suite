@@ -50,6 +50,8 @@ class Settings(BaseSettings):
         http_timeout: Seconds to wait for an HTTP response before retrying.
         http_retries: Extra attempts after a failed HTTP request (0 disables retries).
         log_level: Minimum level written to the console.
+        author: Name printed in the stamp of maps and reports; ``None`` leaves it out.
+        organization: Organization printed in the stamp; ``None`` leaves it out.
     """
 
     model_config = SettingsConfigDict(
@@ -70,16 +72,18 @@ class Settings(BaseSettings):
         default=3, ge=0, le=MAX_HTTP_RETRIES, description="Retries after a failed HTTP request"
     )
     log_level: LogLevel = Field(default="INFO", description="Console log level")
+    author: str | None = Field(default=None, description="Author printed in map stamps")
+    organization: str | None = Field(default=None, description="Organization printed in map stamps")
 
     @property
     def cache_ttl(self) -> timedelta | None:
         """Cache lifetime as a ``timedelta``, or ``None`` when entries never expire."""
         return timedelta(days=self.cache_ttl_days) if self.cache_ttl_days > 0 else None
 
-    @field_validator("ee_project", mode="before")
+    @field_validator("ee_project", "author", "organization", mode="before")
     @classmethod
-    def _blank_project_is_none(cls, value: Any) -> Any:
-        """Treat an empty or whitespace-only project (as in ``.env.example``) as unset."""
+    def _blank_is_none(cls, value: Any) -> Any:
+        """Treat an empty or whitespace-only value (as in ``.env.example``) as unset."""
         if isinstance(value, str):
             value = value.strip()
             return value or None
