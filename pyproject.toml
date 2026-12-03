@@ -36,9 +36,14 @@ classifiers = [
   "Typing :: Typed",
 ]
 dependencies = [
+  # Web-tile basemaps (Esri World Imagery, OpenStreetMap) warped into the map CRS;
+  # 1.7.1 is the first release that takes request headers and a timeout.
+  "contextily>=1.7.1",
   # Vector I/O (GeoPackage, GeoJSON, Shapefile) through GDAL, bundled in the pyogrio wheels.
   "geopandas>=1.1",
   "httpx>=0.27",
+  # Map sheets drawn with the object-oriented API (no pyplot) and saved as PDF/PNG.
+  "matplotlib>=3.10",
   "numpy>=1.26",
   "platformdirs>=4.3",
   "pydantic>=2.11",

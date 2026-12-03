@@ -7,12 +7,18 @@ suite stays fast, deterministic and runnable offline and in CI:
 * ``@pytest.mark.ee`` runs only with ``--run-ee``.
 
 Property-based tests (Hypothesis) use the ``geosuite`` profile registered below.
+Matplotlib runs on the non-interactive Agg backend, so map tests never open a
+window and behave the same on Windows, Linux and CI.
 """
 
 from __future__ import annotations
 
+import os
+
 import pytest
 from hypothesis import HealthCheck, settings
+
+os.environ["MPLBACKEND"] = "Agg"
 
 # PROJ initialises lazily, so the first geometry example can be slow on a cold
 # Windows runner; timing-based deadlines would make property tests flaky.
