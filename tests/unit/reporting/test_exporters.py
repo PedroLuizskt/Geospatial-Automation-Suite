@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -46,15 +47,18 @@ def juiz_de_fora() -> AOI:
         ("jf.json", "GeoJSON"),
         ("jf.fgb", "FlatGeobuf"),
         ("jf.shp", "ESRI Shapefile"),
+        ("jf.kml", "KML"),
+        ("JF.KMZ", "KMZ"),
     ],
 )
 def test_driver_follows_the_extension(name: str, driver: str) -> None:
     assert vector_driver(Path(name)) == driver
 
 
-@pytest.mark.parametrize("name", ["jf.kml", "jf", "jf.csv"])
+@pytest.mark.parametrize("name", ["jf.gpx", "jf", "jf.csv"])
 def test_unsupported_extension_lists_the_supported_ones(name: str) -> None:
-    with pytest.raises(ExportError, match=r"use one of \.fgb, \.geojson, \.gpkg, \.json, \.shp"):
+    supported = r"use one of \.fgb, \.geojson, \.gpkg, \.json, \.kml, \.kmz, \.shp"
+    with pytest.raises(ExportError, match=supported):
         vector_driver(Path(name))
 
 
@@ -77,8 +81,8 @@ def test_attributes_without_state_or_provenance() -> None:
     assert (attributes["uf"], attributes["source"], attributes["accessed"]) == ("", "", "")
 
 
-@pytest.mark.parametrize("suffix", sorted(set(VECTOR_DRIVERS) - {".json"}))
-def test_round_trip_in_every_format(juiz_de_fora: AOI, tmp_path: Path, suffix: str) -> None:
+@pytest.mark.parametrize("suffix", sorted(set(VECTOR_DRIVERS) - {".json", ".kml", ".kmz"}))
+def test_round_trip_in_every_gdal_format(juiz_de_fora: AOI, tmp_path: Path, suffix: str) -> None:
     path = write_aois([juiz_de_fora], tmp_path / "out" / f"jf{suffix}")
     frame = gpd.read_file(path)
     assert len(frame) == 1
@@ -89,6 +93,21 @@ def test_round_trip_in_every_format(juiz_de_fora: AOI, tmp_path: Path, suffix: s
     assert row["area_ha"] == pytest.approx(juiz_de_fora.area_ha(), rel=1e-9)
     written = shapely.normalize(frame.geometry.iloc[0])  # Shapefile reverses ring orientation
     assert shapely.equals_exact(written, shapely.normalize(juiz_de_fora.geometry), tolerance=1e-9)
+
+
+@pytest.mark.parametrize("suffix", [".kml", ".kmz"])
+def test_kml_and_kmz_are_written_by_geosuite_in_longitude_latitude(
+    juiz_de_fora: AOI, tmp_path: Path, suffix: str
+) -> None:
+    projected = juiz_de_fora.to_crs("EPSG:31983")  # mixed CRSs are fine: KML is always lon/lat
+    path = write_aois([juiz_de_fora, projected], tmp_path / f"jf{suffix}")
+    if suffix == ".kmz":
+        with zipfile.ZipFile(path) as archive:
+            document = archive.read("doc.kml")
+    else:
+        document = path.read_bytes()
+    assert document.count(b"<Placemark>") == 2
+    assert b"-43.6000000,-21.9000000" in document
 
 
 def test_geopackage_layer_is_named_after_the_unit(juiz_de_fora: AOI, tmp_path: Path) -> None:
