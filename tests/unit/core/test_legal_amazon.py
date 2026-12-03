@@ -6,10 +6,11 @@ from hypothesis import strategies as st
 from shapely.geometry import box
 
 from geosuite.core.forest_code import LEGAL_AMAZON_FULL_STATES
-from geosuite.core.geometry import Polygonal
+from geosuite.core.geometry import Polygonal, transform_geometry
 from geosuite.core.legal_amazon import (
     LEGAL_AMAZON_STATES,
     legal_amazon_geometry,
+    legal_amazon_share,
     west_of_meridian,
 )
 from geosuite.exceptions import GeometryError, LegalRuleError
@@ -76,3 +77,19 @@ def test_maranhao_contribution_is_exactly_its_western_part(west_edge: float, wid
     geometry = legal_amazon_geometry(_states(maranhao))
     expected_western_width = min(maranhao.bounds[2], -44.0) - west_edge
     assert geometry.area == pytest.approx(8.0 + 4.0 * expected_western_width)
+
+
+@pytest.mark.parametrize(("uf", "share"), [("PA", 1.0), ("MT", 1.0), ("MG", 0.0), ("SP", 0.0)])
+def test_share_of_full_and_outside_states(uf: str, share: float) -> None:
+    assert legal_amazon_share(uf, box(-50, -10, -49, -9)) == share
+
+
+def test_share_in_maranhao_is_the_area_west_of_44w() -> None:
+    assert legal_amazon_share("MA", box(-45.0, -5.0, -43.0, -4.0)) == pytest.approx(0.5, abs=1e-3)
+    assert legal_amazon_share("MA", box(-46.0, -5.0, -45.0, -4.0)) == 1.0
+    assert legal_amazon_share("MA", box(-43.0, -5.0, -42.0, -4.0)) == 0.0
+
+
+def test_share_accepts_projected_geometries() -> None:
+    projected = transform_geometry(box(-45.0, -5.0, -43.0, -4.0), "EPSG:4674", "EPSG:10857")
+    assert legal_amazon_share("MA", projected, "EPSG:10857") == pytest.approx(0.5, abs=1e-3)
