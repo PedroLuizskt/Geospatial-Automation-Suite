@@ -31,8 +31,6 @@ from pathlib import Path
 from typing import Final
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict
-from pyproj import CRS
-from shapely.geometry import box
 
 from geosuite import __version__
 from geosuite.adapters.cache import DiskCache
@@ -41,20 +39,17 @@ from geosuite.adapters.ibge.localidades import IbgeLocalidades
 from geosuite.adapters.ibge.malhas import IbgeMalhas, MeshQuality
 from geosuite.config import Settings
 from geosuite.core.cartography import format_angle, geodesic_extent_m
-from geosuite.core.crs import BRAZIL_ALBERS, SIRGAS2000_GEOGRAPHIC, crs_label, select_metric_crs
-from geosuite.core.geometry import Polygonal, area_m2, centroid_lonlat, perimeter_m
+from geosuite.core.crs import SIRGAS2000_GEOGRAPHIC, crs_label
+from geosuite.core.geometry import area_m2, centroid_lonlat, perimeter_m
 from geosuite.core.legal_amazon import legal_amazon_share
 from geosuite.domain.aoi import AOI
 from geosuite.domain.provenance import Provenance
-from geosuite.domain.territory import UF, CustomArea, Municipality, Region, State, TerritorialUnit
-from geosuite.exceptions import DataSourceError
+from geosuite.domain.territory import UF, CustomArea, Region, TerritorialUnit
 from geosuite.log import get_logger
 from geosuite.ports import BoundaryProvider, CachePolicy
 from geosuite.rendering.basemaps import Basemap
 from geosuite.rendering.labels import (
     Language,
-    cite,
-    format_date,
     format_number,
     hemispheres,
     label,
@@ -65,27 +60,32 @@ from geosuite.rendering.layout import (
     MapSheet,
     RenderedSheet,
     SidePanel,
-    scale_text,
 )
 from geosuite.rendering.panels import (
-    InsetMap,
     LegendItem,
     LegendPanel,
-    LocatorPanel,
     Symbol,
     TablePanel,
-    TitlePanel,
 )
 from geosuite.rendering.styles import IEF_TR, PaperSize
 from geosuite.reporting.documents import pdf_metadata, write_json, write_pdf, write_png
 from geosuite.reporting.kml import write_kmz
 from geosuite.workflows.aoi import LEGAL_AMAZON_NAME, AOIService
+from geosuite.workflows.sheets import (
+    StateContext,
+    context_lines,
+    first_provenance,
+    has_official_code,
+    kind_text,
+    locator_panel,
+    sources_of,
+    stamp_panel,
+    title_panel,
+)
 
 log = get_logger(__name__)
 
 CONTEXT_QUALITY: Final = MeshQuality.MINIMA
-CONTEXT_REACH: Final = 0.5
-"""States within this fraction of the AOI's size around it are drawn as context lines."""
 FULL_SHARE: Final = 0.9995
 NO_SHARE: Final = 0.0005
 M2_PER_HA: Final = 10_000.0
@@ -186,18 +186,11 @@ class LocationMapService:
         """
         self.aois = aois
         self._context = context
-        self._states: dict[UF, AOI] | None = None
+        self._state_context = StateContext(context)
 
     def context_states(self) -> dict[UF, AOI]:
         """Return every state boundary, fetched once; empty if any download fails."""
-        if self._states is None:
-            log.info("Loading the 27 state boundaries for the situation maps")
-            try:
-                self._states = {uf: self._context.boundary(State(uf=uf)) for uf in UF}
-            except DataSourceError as exc:
-                log.warning("Situation maps drawn without state context: %s", exc)
-                self._states = {}
-        return self._states
+        return self._state_context.states()
 
     def build(self, aoi: AOI, options: LocationMapOptions | None = None) -> LocationMap:
         """Render the location map of ``aoi``.
@@ -217,26 +210,37 @@ class LocationMapService:
         measures = _measure(geographic, states)
         metric_crs = aoi.metric_crs()
         projected = aoi.to_crs(metric_crs)
-        context_lines = _context_lines(geographic, states, metric_crs)
+        lines = context_lines(geographic, states, metric_crs)
         main = MainMap(
             crs=metric_crs,
             outlines=(projected.geometry,),
-            context_lines=context_lines,
+            context_lines=lines,
             basemap=options.basemap,
             tile_cache=options.tile_cache,
         )
         today = options.today or date.today()
-        sources = tuple(
-            item for item in (aoi.provenance, _first_provenance(states)) if item is not None
-        )
+        context = first_provenance(states)
+        sources = tuple(item for item in (aoi.provenance, context) if item is not None)
 
         def panels(frame: MapFrame) -> list[SidePanel]:
             return [
-                SidePanel(_title_panel(aoi.unit, lang), grow=1.0),
-                SidePanel(_locator_panel(geographic, states, lang), grow=4.0),
+                SidePanel(title_panel(label("location_map", lang), aoi.unit, lang), grow=1.0),
+                SidePanel(locator_panel(geographic, states, lang), grow=4.0),
                 SidePanel(_statistics_panel(aoi.unit, measures, frame, lang), grow=1.0),
-                SidePanel(_legend_panel(aoi.unit, frame, options, bool(context_lines)), grow=1.0),
-                SidePanel(_stamp_panel(aoi, states, frame, options, today), grow=1.0),
+                SidePanel(_legend_panel(aoi.unit, frame, options, bool(lines)), grow=1.0),
+                SidePanel(
+                    stamp_panel(
+                        label("location_map_product", lang),
+                        sources_of(aoi, context, lang),
+                        frame,
+                        options.paper,
+                        lang,
+                        author=options.author,
+                        organization=options.organization,
+                        today=today,
+                    ),
+                    grow=1.0,
+                ),
             ]
 
         log.info("Drawing the %s location map of %s", options.paper.display_name, aoi.label)
@@ -266,10 +270,6 @@ class LocationMapService:
             created_at=datetime.now().astimezone(),
         )
         return LocationMap(aoi=aoi, sheet=sheet, summary=summary, options=options)
-
-
-def _first_provenance(states: dict[UF, AOI]) -> Provenance | None:
-    return next((aoi.provenance for aoi in states.values() if aoi.provenance), None)
 
 
 def _region_share(region: Region, states: dict[UF, AOI]) -> float | None:
@@ -306,59 +306,6 @@ def _measure(geographic: AOI, states: dict[UF, AOI]) -> _Measures:
     )
 
 
-def _context_lines(geographic: AOI, states: dict[UF, AOI], crs: CRS) -> tuple[Polygonal, ...]:
-    """State limits around the AOI, for every map except a municipality's.
-
-    The coarse state mesh does not follow the detailed municipal boundary,
-    so it would draw a second, slightly different limit at municipal scale.
-    """
-    if isinstance(geographic.unit, Municipality) or not states:
-        return ()
-    min_lon, min_lat, max_lon, max_lat = geographic.geographic_bounds
-    reach = CONTEXT_REACH * max(max_lon - min_lon, max_lat - min_lat)
-    window = box(min_lon - reach, min_lat - reach, max_lon + reach, max_lat + reach)
-    nearby = [aoi for aoi in states.values() if aoi.geometry.intersects(window)]
-    return tuple(aoi.to_crs(crs).geometry for aoi in nearby)
-
-
-def _kind(unit: TerritorialUnit, lang: Language) -> str:
-    return label(f"kind_{unit.kind}", lang)
-
-
-def _has_official_code(unit: TerritorialUnit) -> bool:
-    return isinstance(unit, Region | State | Municipality)
-
-
-def _title_panel(unit: TerritorialUnit, lang: Language) -> TitlePanel:
-    detail = _kind(unit, lang)
-    if _has_official_code(unit):
-        detail += f" | {label('code', lang)} {unit.code}"
-    return TitlePanel(title=label("location_map", lang), subtitles=(unit.label, detail))
-
-
-def _locator_panel(geographic: AOI, states: dict[UF, AOI], lang: Language) -> LocatorPanel:
-    unit = geographic.unit
-    brazil_crs = CRS.from_user_input(BRAZIL_ALBERS)
-    context = tuple(aoi.geometry for aoi in states.values())
-    uf = unit.uf
-    maps: tuple[InsetMap, ...]
-    if uf is not None and not isinstance(unit, State) and uf in states:
-        state = states[uf].geometry
-        maps = (
-            InsetMap(label("brazil", lang), brazil_crs, context, (state,)),
-            InsetMap(
-                uf.state_name,
-                select_metric_crs(states[uf].geographic_bounds),
-                (state,),
-                (geographic.geometry,),
-                frame=(state,),
-            ),
-        )
-    else:
-        maps = (InsetMap(label("brazil", lang), brazil_crs, context, (geographic.geometry,)),)
-    return LocatorPanel(heading=label("situation", lang), maps=maps)
-
-
 def _share_text(share: float, lang: Language) -> str:
     if share >= FULL_SHARE:
         return label("legal_amazon_full", lang)
@@ -378,9 +325,9 @@ def _statistics_panel(
     east_west = f"{letters[0]}-{letters[1]}"
     rows: list[tuple[str, str]] = [
         (label("unit", lang), unit.label),
-        (label("kind", lang), _kind(unit, lang)),
+        (label("kind", lang), kind_text(unit, lang)),
     ]
-    if _has_official_code(unit):
+    if has_official_code(unit):
         rows.append((label("code", lang), unit.code))
     if unit.uf is not None:
         rows.append((label("region", lang), unit.uf.region.display_name))
@@ -429,39 +376,6 @@ def _legend_panel(
     return LegendPanel(
         heading=label("legend", lang), items=tuple(items), note=label(basemap.label_key, lang)
     )
-
-
-def _stamp_panel(
-    aoi: AOI,
-    states: dict[UF, AOI],
-    frame: MapFrame,
-    options: LocationMapOptions,
-    today: date,
-) -> TablePanel:
-    lang = options.lang
-    crs = frame.crs
-    geodetic = crs.geodetic_crs.name if crs.geodetic_crs is not None else crs.name
-    rows: list[tuple[str, str]] = [(label("product", lang), label("location_map_product", lang))]
-    if aoi.provenance is not None:
-        rows.append((label("boundaries", lang), cite(aoi.provenance, lang)))
-    context = _first_provenance(states)
-    if context is not None:
-        rows.append((label("situation_source", lang), cite(context, lang)))
-    rows += [
-        (label("basemap", lang), frame.attribution or label("basemap_none", lang)),
-        (label("projection", lang), f"{crs.name} ({crs_label(crs)})"),
-        (label("datum", lang), geodetic),
-        (label("scale", lang), scale_text(frame, options.paper, lang)),
-    ]
-    if options.author:
-        rows.append((label("author", lang), options.author))
-    if options.organization:
-        rows.append((label("organization", lang), options.organization))
-    rows += [
-        (label("date", lang), format_date(today, lang)),
-        (label("generated_with", lang), f"geosuite {__version__}"),
-    ]
-    return TablePanel(heading=label("stamp", lang), rows=tuple(rows))
 
 
 def output_paths(pdf: Path, *, png: bool, json: bool, kmz: bool) -> list[Path]:
