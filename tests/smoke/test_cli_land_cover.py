@@ -13,7 +13,7 @@ import logging
 import re
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Final
 
 import httpx
 import pytest
@@ -117,6 +117,18 @@ def earth_engine(monkeypatch: pytest.MonkeyPatch) -> FakeEarthEngineGateway:
     return FakeClient.gateway
 
 
+ANSI: Final = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+
+def plain(text: str) -> str:
+    """Terminal text without colors, box borders or line wraps.
+
+    The CI sets ``FORCE_COLOR=1``, and Rich then colors numbers and quoted text
+    inside the error box, splitting phrases with ANSI codes.
+    """
+    return " ".join(ANSI.sub("", text).replace("│", " ").split())
+
+
 def run(args: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[int, str, str]:
     with pytest.raises(SystemExit) as excinfo:
         cli.run(args)
@@ -210,7 +222,7 @@ def test_bad_options_stop_before_any_request(
 ) -> None:
     code, _, err = run(["report", "land-cover", "state", "MG", *extra], capsys)
     assert code == 2
-    assert message in " ".join(err.replace("│", " ").split())
+    assert message in plain(err)
 
 
 @pytest.mark.usefixtures("ibge")
