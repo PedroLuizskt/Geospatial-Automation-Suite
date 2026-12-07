@@ -9,7 +9,9 @@ Commands:
     aoi     Resolve a region, state, municipality or the Legal Amazon and fetch
             its official IBGE boundary (``geosuite aoi municipality --help``).
     report  Cartographic products; ``report location`` draws the location map
-            of a unit as PDF, PNG, JSON and KMZ (``geosuite report location --help``).
+            of a unit as PDF, PNG, JSON and KMZ, and ``report land-cover`` the
+            multitemporal land use and land cover report from MapBiomas on Earth
+            Engine (``geosuite report land-cover --help``).
 
 Data (summaries) goes to stdout and log lines ([INFO], [OK], [AVISO], [ERRO])
 to stderr, so ``geosuite aoi ... > summary.txt`` keeps only the data.
@@ -33,6 +35,8 @@ from geosuite.adapters.ibge.malhas import MeshQuality
 from geosuite.config import load_settings
 from geosuite.core.crs import crs_label
 from geosuite.domain.aoi import AOI
+from geosuite.domain.catalog import land_cover_dataset
+from geosuite.domain.mapbiomas import NATIVE_VEGETATION_GROUPS
 from geosuite.exceptions import ExportError, GeoSuiteError
 from geosuite.log import configure_logging, get_logger
 from geosuite.ports import CachePolicy
@@ -41,6 +45,13 @@ from geosuite.rendering.labels import Language
 from geosuite.rendering.styles import PaperSize
 from geosuite.reporting.exporters import vector_driver, write_aois
 from geosuite.workflows.aoi import AOIService, open_aoi_service
+from geosuite.workflows.land_cover import (
+    LandCoverReport,
+    LandCoverReportOptions,
+    LandCoverService,
+    export_land_cover,
+    open_land_cover_service,
+)
 from geosuite.workflows.location_map import (
     LocationMap,
     LocationMapOptions,
@@ -95,10 +106,19 @@ location_app = typer.Typer(
     ),
     no_args_is_help=True,
 )
+land_cover_app = typer.Typer(
+    help=(
+        "Multitemporal land use and land cover (MapBiomas on Earth Engine): one map per "
+        "year, a summary page, JSON and CSV (alias: uso-solo)."
+    ),
+    no_args_is_help=True,
+)
 app.add_typer(report_app, name="report")
 app.add_typer(report_app, name="relatorio", hidden=True)
 report_app.add_typer(location_app, name="location")
 report_app.add_typer(location_app, name="localizacao", hidden=True)
+report_app.add_typer(land_cover_app, name="land-cover")
+report_app.add_typer(land_cover_app, name="uso-solo", hidden=True)
 
 
 def _version_callback(value: bool) -> None:
@@ -174,6 +194,9 @@ def info() -> None:
     typer.echo(f"proj       {proj_status()}")
     typer.echo(f"gdal       {gdal_status()}")
     typer.echo(f"ee project {settings.ee_project or '(not set: GEOSUITE_EE_PROJECT)'}")
+    key = settings.ee_service_account_key
+    auth = f"service account ({key})" if key else "user credentials (earthengine authenticate)"
+    typer.echo(f"ee auth    {auth}")
     typer.echo(f"cache dir  {settings.cache_dir}")
     ttl = f"{settings.cache_ttl_days:g} days" if settings.cache_ttl else "never expires"
     typer.echo(f"cache ttl  {ttl}")
@@ -536,6 +559,242 @@ location_app.command("municipio", hidden=True)(location_municipality)
 location_app.command("estado", hidden=True)(location_state)
 location_app.command("regiao", hidden=True)(location_region)
 location_app.command("amazonia-legal", hidden=True)(location_legal_amazon)
+
+
+# ---------------------------------------------------------------------------
+# geosuite report land-cover
+# ---------------------------------------------------------------------------
+LandCoverPdfOption = Annotated[
+    Path | None,
+    typer.Option(
+        "--output",
+        "-o",
+        help="PDF to write; PNG, JSON and CSV beside it (default: outputs/<unit>_uso_solo.pdf).",
+        dir_okay=False,
+    ),
+]
+YearsOption = Annotated[
+    str,
+    typer.Option(
+        "--years",
+        "-y",
+        help=(
+            "Years: '1985,2000,2025', '2015-2025', '1985-2025:5', 'all', 'last' or "
+            "'default' (one per decade and the last)."
+        ),
+    ),
+]
+TransitionsOption = Annotated[
+    bool,
+    typer.Option(
+        "--transitions/--no-transitions", help="Measure class changes, first to last year."
+    ),
+]
+MapsOption = Annotated[
+    bool, typer.Option("--maps/--no-maps", help="Draw one map page per year (summary always).")
+]
+PagesPngOption = Annotated[
+    bool, typer.Option("--png/--no-png", help="Also write one 200 dpi PNG per page.")
+]
+ResultJsonOption = Annotated[
+    bool, typer.Option("--json/--no-json", help="Also write the areas and transitions as JSON.")
+]
+CsvOption = Annotated[
+    bool, typer.Option("--csv/--no-csv", help="Also write the area per class and year as CSV.")
+]
+_LAND_COVER_SUFFIX = {Language.PT_BR: "uso_solo", Language.EN: "land_cover"}
+
+
+class LandCoverRequest(NamedTuple):
+    """Options shared by the ``report land-cover`` commands."""
+
+    years: str
+    transitions: bool
+    maps: bool
+    output: Path | None
+    png: bool
+    json: bool
+    csv: bool
+    basemap: Basemap
+    paper: PaperSize
+    lang: Language
+    quality: MeshQuality
+    refresh: bool
+    offline: bool
+
+
+def land_cover_pdf_path(slug: str, lang: Language) -> Path:
+    """Return ``outputs/<slug>_uso_solo.pdf`` (``_land_cover.pdf`` in English)."""
+    return OUTPUT_DIR / f"{slug}_{_LAND_COVER_SUFFIX[lang]}.pdf"
+
+
+def _land_cover_summary(report: LandCoverReport, files: list[Path]) -> list[str]:
+    result, dataset = report.result, report.dataset
+    unit, last = result.unit, result.years[-1]
+    mapped = result.mapped_area_ha(last)
+    native = result.group_share(last, dataset.legend, NATIVE_VEGETATION_GROUPS)
+    lines = [
+        f"unit       {unit.label} ({unit.kind}, code {unit.code})",
+        f"dataset    {dataset.publisher} {dataset.edition} ({dataset.key})",
+        f"years      {', '.join(map(str, result.years))}",
+        f"mapped     {mapped:,.1f} of {result.region_area_ha:,.1f} ha in {last} "
+        f"({result.mapped_share(last):.1%})",
+        f"native     {native:.1%} of the mapped area in {last} (forest and herbaceous groups)",
+    ]
+    if result.transition_years is not None:
+        first, end = result.transition_years
+        lines.append(
+            f"changed    {result.changed_area_ha():,.1f} ha changed class, {first} > {end}"
+        )
+    lines += [f"{path.suffix.lstrip('.'):<10} {path}" for path in files]
+    return lines
+
+
+def _run_land_cover(fetch: Callable[[LandCoverService], AOI], request: LandCoverRequest) -> None:
+    """Shared body of the ``report land-cover`` commands: fetch, measure, draw, export, print."""
+    policy = cache_policy(refresh=request.refresh, offline=request.offline)
+    if request.output is not None and request.output.suffix.lower() != ".pdf":
+        raise typer.BadParameter(
+            "the report is written as PDF: use a .pdf name", param_hint="--output"
+        )
+    try:
+        years = land_cover_dataset().parse_years(request.years)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc), param_hint="--years") from None
+    settings = load_settings()
+    configure_logging(settings.log_level)
+    options = LandCoverReportOptions(
+        years=years,
+        transitions=request.transitions,
+        maps=request.maps,
+        paper=request.paper,
+        basemap=request.basemap,
+        lang=request.lang,
+        author=settings.author,
+        organization=settings.organization,
+        tile_cache=settings.cache_dir / "tiles",
+    )
+    with open_land_cover_service(settings, policy=policy, quality=request.quality) as service:
+        aoi = fetch(service)
+        report = service.build(aoi, options)
+    pdf = request.output or land_cover_pdf_path(aoi.unit.slug, request.lang)
+    files = export_land_cover(report, pdf, png=request.png, json=request.json, csv=request.csv)
+    log.success(
+        "%s: land cover report written (%d page(s), %d file(s))",
+        aoi.label,
+        len(report.pages),
+        len(files),
+    )
+    for line in _land_cover_summary(report, files):
+        typer.echo(line)
+
+
+@land_cover_app.command("municipality")
+def land_cover_municipality(  # noqa: PLR0913, PLR0917 - one parameter per CLI option
+    query: Annotated[str, typer.Argument(help="Name ('Juiz de Fora') or 7-digit IBGE code.")],
+    uf: UfOption = None,
+    years: YearsOption = "default",
+    transitions: TransitionsOption = True,
+    maps: MapsOption = True,
+    output: LandCoverPdfOption = None,
+    png: PagesPngOption = True,
+    json: ResultJsonOption = True,
+    csv: CsvOption = True,
+    basemap: BasemapOption = Basemap.ESRI,
+    paper: PaperOption = PaperSize.A3,
+    lang: LangOption = Language.PT_BR,
+    quality: QualityOption = MeshQuality.MAXIMA,
+    refresh: RefreshOption = False,
+    offline: OfflineOption = False,
+) -> None:
+    """Land cover report of a municipality by name or IBGE code (alias: municipio)."""
+    request = LandCoverRequest(
+        years, transitions, maps, output, png, json, csv, basemap, paper, lang, quality,
+        refresh, offline,
+    )  # fmt: skip
+    _run_land_cover(
+        lambda service: service.aois.boundary(service.aois.municipality(query, uf)), request
+    )
+
+
+@land_cover_app.command("state")
+def land_cover_state(  # noqa: PLR0913, PLR0917 - one parameter per CLI option
+    query: Annotated[str, typer.Argument(help="Acronym (MG), IBGE code (31) or name.")],
+    years: YearsOption = "default",
+    transitions: TransitionsOption = True,
+    maps: MapsOption = True,
+    output: LandCoverPdfOption = None,
+    png: PagesPngOption = True,
+    json: ResultJsonOption = True,
+    csv: CsvOption = True,
+    basemap: BasemapOption = Basemap.ESRI,
+    paper: PaperOption = PaperSize.A3,
+    lang: LangOption = Language.PT_BR,
+    quality: QualityOption = MeshQuality.MAXIMA,
+    refresh: RefreshOption = False,
+    offline: OfflineOption = False,
+) -> None:
+    """Land cover report of a state (alias: estado)."""
+    request = LandCoverRequest(
+        years, transitions, maps, output, png, json, csv, basemap, paper, lang, quality,
+        refresh, offline,
+    )  # fmt: skip
+    _run_land_cover(lambda service: service.aois.boundary(service.aois.state(query)), request)
+
+
+@land_cover_app.command("region")
+def land_cover_region(  # noqa: PLR0913, PLR0917 - one parameter per CLI option
+    query: Annotated[str, typer.Argument(help="Name (Sudeste), IBGE code (3) or acronym (SE).")],
+    years: YearsOption = "default",
+    transitions: TransitionsOption = True,
+    maps: MapsOption = True,
+    output: LandCoverPdfOption = None,
+    png: PagesPngOption = True,
+    json: ResultJsonOption = True,
+    csv: CsvOption = True,
+    basemap: BasemapOption = Basemap.ESRI,
+    paper: PaperOption = PaperSize.A3,
+    lang: LangOption = Language.PT_BR,
+    quality: QualityOption = MeshQuality.MAXIMA,
+    refresh: RefreshOption = False,
+    offline: OfflineOption = False,
+) -> None:
+    """Land cover report of a macro-region (alias: regiao)."""
+    request = LandCoverRequest(
+        years, transitions, maps, output, png, json, csv, basemap, paper, lang, quality,
+        refresh, offline,
+    )  # fmt: skip
+    _run_land_cover(lambda service: service.aois.boundary(service.aois.region(query)), request)
+
+
+@land_cover_app.command("legal-amazon")
+def land_cover_legal_amazon(  # noqa: PLR0913, PLR0917 - one parameter per CLI option
+    years: YearsOption = "default",
+    transitions: TransitionsOption = True,
+    maps: MapsOption = True,
+    output: LandCoverPdfOption = None,
+    png: PagesPngOption = True,
+    json: ResultJsonOption = True,
+    csv: CsvOption = True,
+    basemap: BasemapOption = Basemap.ESRI,
+    paper: PaperOption = PaperSize.A3,
+    lang: LangOption = Language.PT_BR,
+    quality: QualityOption = MeshQuality.MAXIMA,
+    refresh: RefreshOption = False,
+    offline: OfflineOption = False,
+) -> None:
+    """Land cover report of the Legal Amazon, LC 124/2007 art. 2 (alias: amazonia-legal)."""
+    request = LandCoverRequest(
+        years, transitions, maps, output, png, json, csv, basemap, paper, lang, quality,
+        refresh, offline,
+    )  # fmt: skip
+    _run_land_cover(lambda service: service.aois.legal_amazon(), request)
+
+
+land_cover_app.command("municipio", hidden=True)(land_cover_municipality)
+land_cover_app.command("estado", hidden=True)(land_cover_state)
+land_cover_app.command("regiao", hidden=True)(land_cover_region)
+land_cover_app.command("amazonia-legal", hidden=True)(land_cover_legal_amazon)
 
 
 def run(argv: Sequence[str] | None = None) -> None:
