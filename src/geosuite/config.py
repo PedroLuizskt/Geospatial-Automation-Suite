@@ -44,6 +44,9 @@ class Settings(BaseSettings):
     Attributes:
         ee_project: Google Cloud project registered for Earth Engine. ``None`` until
             an Earth Engine analysis needs it.
+        ee_service_account_key: JSON key of a service account for Earth Engine
+            (CI, servers); ``None`` uses the credentials saved by
+            ``earthengine authenticate``.
         cache_dir: Directory for cached downloads and Earth Engine results.
         cache_ttl_days: Age after which a cached download is fetched again;
             ``0`` keeps entries until the cache is cleared.
@@ -63,6 +66,9 @@ class Settings(BaseSettings):
     )
 
     ee_project: str | None = Field(default=None, description="Earth Engine Cloud project ID")
+    ee_service_account_key: Path | None = Field(
+        default=None, description="Service account JSON key for Earth Engine"
+    )
     cache_dir: Path = Field(default_factory=default_cache_dir, description="Local cache directory")
     cache_ttl_days: float = Field(default=30.0, ge=0, description="Cache lifetime in days")
     http_timeout: float = Field(
@@ -87,6 +93,17 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             value = value.strip()
             return value or None
+        return value
+
+    @field_validator("ee_service_account_key", mode="before")
+    @classmethod
+    def _expand_key_path(cls, value: Any) -> Any:
+        """Expand ``~``; an empty value means no service account."""
+        if isinstance(value, str):
+            value = value.strip()
+            return Path(value).expanduser() if value else None
+        if isinstance(value, Path):
+            return value.expanduser()
         return value
 
     @field_validator("cache_dir", mode="before")
