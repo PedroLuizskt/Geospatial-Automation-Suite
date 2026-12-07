@@ -6,7 +6,7 @@ console output with :func:`configure_logging`.
 
 Example:
     >>> from geosuite.log import configure_logging, get_logger
-    >>> configure_logging("INFO")
+    >>> logger = configure_logging("INFO")
     >>> log = get_logger(__name__)
     >>> log.success("Malha municipal carregada: %s", "Juiz de Fora/MG")
 """
