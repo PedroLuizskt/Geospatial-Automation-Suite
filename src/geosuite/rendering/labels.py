@@ -73,6 +73,49 @@ _LABELS: Final[dict[str, tuple[str, str]]] = {
     "date": ("Data", "Date"),
     "generated_with": ("Gerado com", "Made with"),
     "accessed": ("acesso em", "accessed"),
+    # land use and land cover report
+    "land_cover_map": ("USO E COBERTURA DA TERRA", "LAND USE AND LAND COVER"),
+    "land_cover_summary": ("RESUMO MULTITEMPORAL", "MULTITEMPORAL SUMMARY"),
+    "land_cover_product": ("Mapa de uso e cobertura da terra", "Land use and land cover map"),
+    "land_cover_summary_product": (
+        "Resumo multitemporal de uso e cobertura da terra",
+        "Multitemporal land use and land cover summary",
+    ),
+    "land_cover_classes": ("CLASSES DE COBERTURA E USO", "LAND COVER CLASSES"),
+    "land_cover_data": ("Uso e cobertura", "Land cover"),
+    "year": ("Ano", "Year"),
+    "unit_area": ("Área da unidade", "Unit area"),
+    "mapped_area": ("Área mapeada", "Mapped area"),
+    "native_vegetation": ("Vegetação nativa", "Native vegetation"),
+    "changed_area": ("Área alterada", "Changed area"),
+    "since": ("desde", "since"),
+    "other_classes": ("Outras classes", "Other classes"),
+    "areas_by_class": ("ÁREAS POR CLASSE ({unit})", "AREA BY CLASS ({unit})"),
+    "main_transitions": ("PRINCIPAIS TRANSIÇÕES ({unit})", "MAIN TRANSITIONS ({unit})"),
+    "unit_ha": ("ha", "ha"),
+    "unit_thousand_ha": ("mil ha", "thousand ha"),
+    "notes": ("OBSERVAÇÕES", "NOTES"),
+    "share_by_group": (
+        "Participação das classes de nível 1 (% da área mapeada)",
+        "Share of the level-1 classes (% of the mapped area)",
+    ),
+    "net_change": ("Variação líquida por classe (ha)", "Net change by class (ha)"),
+    "area_by_class_chart": ("Área por classe (ha)", "Area by class (ha)"),
+    "no_change": ("Nenhuma mudança entre os anos", "No change between the years"),
+    "note_method": (
+        "Áreas somadas no Google Earth Engine com a área real de cada pixel "
+        "(ee.Image.pixelArea), na grade nativa de {scale} m.",
+        "Areas summed in Google Earth Engine with the true area of each pixel "
+        "(ee.Image.pixelArea), on the native {scale} m grid.",
+    ),
+    "note_poorly_mapped": (
+        "{year}: apenas {share} da unidade tem classe (litoral, fronteira ou sem observação).",
+        "{year}: only {share} of the unit has a class (coast, border or no observation).",
+    ),
+    "note_unknown_classes": (
+        "Classes fora da legenda da {edition}: {classes}.",
+        "Classes not in the {edition} legend: {classes}.",
+    ),
 }
 
 _HEMISPHERES: Final[dict[Language, tuple[str, str, str, str]]] = {
