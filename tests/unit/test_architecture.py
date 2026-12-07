@@ -3,16 +3,20 @@
 Dependencies point inwards (hexagonal architecture)::
 
     cli -> workflows -> adapters -> ports -> domain -> core
+                     -> analyses --> ports
                      -> reporting ----------> domain
                      -> rendering ----------> domain
+    testing (fakes) --------------> ports
 
 core       pure functions; imports only exceptions
-domain     immutable models and pure services (gazetteer); never I/O
+domain     immutable models, catalogs and pure services (gazetteer); never I/O
 ports      protocols the application depends on; no implementation
-adapters   HTTP, cache, IBGE...; never workflows, reporting or the CLI
+adapters   HTTP, cache, IBGE, Earth Engine; never workflows, reporting or the CLI
+analyses   computations on ports (land cover); never a concrete adapter
 reporting  writes files from domain objects and figures; never fetches data
 rendering  draws maps (matplotlib) from geometries; never fetches data or writes files
 workflows  use cases and the composition root; never the CLI
+testing    in-memory implementations of the ports, for tests and examples
 
 The CLI may import anything, so it has no rule.
 """
@@ -33,6 +37,7 @@ ALLOWED: dict[str, set[str]] = {
     "domain": _BASE,
     "ports": {*_BASE, "geosuite.ports"},
     "adapters": {*_BASE, "geosuite", "geosuite.ports", "geosuite.adapters", "geosuite.log"},
+    "analyses": {*_BASE, "geosuite.ports", "geosuite.analyses", "geosuite.log"},
     "reporting": {*_BASE, "geosuite.reporting", "geosuite.log"},
     "rendering": {*_BASE, "geosuite.rendering", "geosuite.log"},
     "workflows": {
@@ -40,12 +45,14 @@ ALLOWED: dict[str, set[str]] = {
         "geosuite",
         "geosuite.ports",
         "geosuite.adapters",
+        "geosuite.analyses",
         "geosuite.config",
         "geosuite.log",
         "geosuite.reporting",
         "geosuite.rendering",
         "geosuite.workflows",
     },
+    "testing": {*_BASE, "geosuite.ports", "geosuite.testing"},
 }
 
 
@@ -102,6 +109,9 @@ def test_inner_layers_never_reach_the_cli_or_adapters() -> None:
     assert not _allowed("geosuite.adapters.cache", ALLOWED["reporting"])
     assert not _allowed("geosuite.adapters.http", ALLOWED["rendering"])
     assert not _allowed("geosuite.reporting.documents", ALLOWED["rendering"])
+    assert not _allowed("geosuite.adapters.earthengine.client", ALLOWED["analyses"])
+    assert not _allowed("geosuite.adapters.earthengine.client", ALLOWED["testing"])
+    assert not _allowed("geosuite.workflows.land_cover", ALLOWED["analyses"])
 
 
 def test_rule_detects_a_forbidden_import(tmp_path: Path) -> None:
