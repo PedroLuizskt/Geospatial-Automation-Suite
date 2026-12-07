@@ -7,6 +7,10 @@ and no analysis ever imports an HTTP client, a cache directory or Earth Engine.
 The cache vocabulary (:class:`CacheKey`, :class:`CachePolicy`,
 :class:`CachedPayload`) lives here too, because adapters of different services
 share one cache and must agree on what a key is.
+
+:class:`EarthEngineGateway` is the only way analyses reach Google Earth Engine:
+three questions (areas per class, areas per transition, pixels for a map), with
+plain Python and NumPy answers.
 """
 
 from __future__ import annotations
@@ -14,12 +18,17 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from typing import Final, Protocol
 
+import numpy as np
+from numpy.typing import NDArray
+
+from geosuite.core.geometry import Polygonal
+from geosuite.core.raster import PixelGrid
 from geosuite.domain.aoi import AOI
 from geosuite.domain.gazetteer import Gazetteer
 from geosuite.domain.territory import Municipality, Region, State
@@ -140,4 +149,56 @@ class BoundaryProvider(Protocol):
 
     def boundary(self, unit: BoundaryUnit) -> AOI:
         """Return the unit with its boundary, CRS and provenance."""
+        ...
+
+
+class EarthEngineGateway(Protocol):
+    """Server-side statistics and pixels of classified Earth Engine images.
+
+    Regions are polygons in SIRGAS 2000 longitude/latitude (Earth Engine reads
+    them as WGS 84, less than a meter apart), and areas are square meters of
+    the ellipsoid, computed per native pixel (``ee.Image.pixelArea``). Pixel
+    value 0 (not mapped) is never returned as a class.
+    """
+
+    def class_areas(
+        self, asset_id: str, bands: Sequence[str], region: Polygonal, *, label: str = ""
+    ) -> dict[str, dict[int, float]]:
+        """Area of each class value inside ``region``, for every band.
+
+        Args:
+            asset_id: Image asset, one band per year.
+            bands: Bands to summarize, e.g. ``["classification_1985"]``.
+            region: Area of interest, longitude/latitude.
+            label: What the region is, for log lines.
+
+        Returns:
+            ``band -> class value -> m²``.
+        """
+        ...
+
+    def transition_areas(
+        self,
+        asset_id: str,
+        pairs: Sequence[tuple[str, str]],
+        region: Polygonal,
+        *,
+        label: str = "",
+    ) -> dict[tuple[str, str], dict[tuple[int, int], float]]:
+        """Area that went from each class to each class between two bands.
+
+        Returns:
+            ``(band_from, band_to) -> (class_from, class_to) -> m²``, persistence
+            (same class) included.
+        """
+        ...
+
+    def class_pixels(
+        self, asset_id: str, band: str, region: Polygonal, grid: PixelGrid, *, label: str = ""
+    ) -> NDArray[np.uint8]:
+        """Class values of ``band`` resampled onto ``grid``, 0 outside ``region``.
+
+        Returns:
+            An array of ``grid.height`` rows by ``grid.width`` columns.
+        """
         ...
