@@ -30,8 +30,8 @@ Os scripts da v1 provaram a ideia, transformando dias de trabalho manual de SIG 
 | 1 | Fundação do repositório: empacotamento, ferramentas e CI | Concluída |
 | 2 | Modelo de domínio e núcleo puro (CRS, áreas, regras de Reserva Legal) | Concluída |
 | 3 | Unidades territoriais pelas APIs do IBGE | Concluída |
-| 4 | Layout cartográfico reutilizável | Em andamento |
-| 5 | Gateway do Earth Engine e uso do solo do MapBiomas | Planejada |
+| 4 | Layout cartográfico reutilizável | Concluída |
+| 5 | Gateway do Earth Engine e uso do solo do MapBiomas | Concluída |
 | 6 | Demais análises no Earth Engine | Planejada |
 | 7 | Análises vetoriais via WFS do IBGE e serviços da ANA | Planejada |
 | 8 | Dossiês de imóvel e municipal do CAR (SICAR) | Planejada |
@@ -84,7 +84,7 @@ nox                                # lint, checagem de tipos e testes
 geosuite --version
 ```
 
-O cliente do Earth Engine é instalado com `python -m pip install -e ".[ee]"`. O script `python scripts/check_endpoints.py` faz um smoke test dos serviços externos que os adaptadores de dados vão usar. Convenções e gates de qualidade estão em [CONTRIBUTING.md](CONTRIBUTING.md).
+O cliente do Earth Engine é instalado com `python -m pip install -e ".[dev,ee]"`. O script `python scripts/check_endpoints.py` faz um smoke test dos serviços externos que os adaptadores de dados vão usar. Convenções e gates de qualidade estão em [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Limites oficiais do IBGE
 
@@ -123,6 +123,29 @@ geosuite relatorio localizacao amazonia-legal --basemap none -o amazonia.pdf
 - **Carimbo.** Responsável e instituição vêm de `GEOSUITE_AUTHOR` e `GEOSUITE_ORGANIZATION` e ficam de fora quando não definidos.
 - Os comandos também têm nomes em inglês: `geosuite report location municipality|state|region|legal-amazon`.
 
+## Uso e cobertura da terra (MapBiomas)
+
+O comando `geosuite relatorio uso-solo` mede o uso e a cobertura da terra de qualquer unidade, em qualquer conjunto de anos da Coleção 11 do MapBiomas Brasil (1985-2025, 30 m), no Google Earth Engine, e desenha um mapa por ano e um resumo multitemporal:
+
+```bash
+earthengine authenticate                                               # uma vez por máquina
+geosuite relatorio uso-solo municipio "Juiz de Fora" --uf MG          # 1985, 1995, 2005, 2015, 2025 + resumo
+geosuite relatorio uso-solo estado MG --paper a2                      # o mesmo para o estado inteiro
+geosuite relatorio uso-solo municipio 3136702 --years 2000-2025:5 --no-maps --lang en
+geosuite relatorio uso-solo regiao Norte --years last --basemap none
+```
+
+- **Dados versionados.** Um catálogo fixa cada edição ao seu asset no Earth Engine, às bandas, à legenda (33 classes, com os nomes e as cores oficiais) e à licença (CC BY 4.0). O carimbo, o JSON e o CSV citam a edição, de modo que todo número pode ser rastreado até a coleção de origem.
+- **Áreas reais, no servidor.** O `ee.Image.pixelArea()` é somado por classe com `ee.Reducer.sum().group()` na projeção nativa da imagem, e cada pixel conta com a sua área no elipsoide. O script da v1 multiplicava a contagem de pixels por 0,09 ha fixos, cerca de 6% a mais em Minas Gerais. As mudanças entre o primeiro e o último ano saem da mesma redução sobre `de * 1000 + para`.
+- **Estados inteiros.** Unidades grandes são cortadas por uma grade em partes de até 60 milhões de pixels e em lotes de anos; uma requisição abandonada pelo Earth Engine é repetida com metade dos anos e, depois, em quartos. Toda requisição fica em cache no disco e não expira (uma edição não muda), então uma execução interrompida continua de onde parou e `--offline` redesenha um relatório sem credenciais.
+- **Páginas.** Um mapa por ano: a imagem classificada é pedida na resolução de impressão, na grade do quadro do mapa (`ee.data.computePixels`), desenhada sobre o mapa de fundo, com as classes e suas áreas, a participação das classes de nível 1, a vegetação nativa e a área alterada desde o primeiro ano. A página de resumo traz a participação das classes de nível 1 em cada ano, a variação líquida por classe, a área das maiores classes, as principais transições e notas sobre como as áreas foram medidas.
+- **Arquivos.** PDF com todas as páginas (300 dpi), um PNG por página, JSON com as áreas e as transições e CSV com os hectares de cada classe em cada ano. O PDF guarda uma só vez o mapa de fundo que se repete em todas as páginas, e as fotos em JPEG (a imagem classificada continua sem perdas); assim, um relatório de cinco anos de um estado inteiro tem cerca de 5 MB em vez de 78 MB.
+- **Credenciais.** `GEOSUITE_EE_PROJECT` (ambiente ou `.env`) indica o projeto do Google Cloud registrado no Earth Engine, e a sessão usa as credenciais salvas pelo `earthengine authenticate`. Em servidores e na CI, `GEOSUITE_EE_SERVICE_ACCOUNT_KEY` aponta para a chave JSON de uma conta de serviço.
+- **Paridade com o MapBiomas.** O `scripts/record_mapbiomas_fixtures.py` grava as estatísticas oficiais de Juiz de Fora e de Minas Gerais e as mesmas áreas medidas pelo `geosuite`; os testes em `tests/parity` verificam que elas concordam dentro de 3% por classe (ou 0,1% da unidade, para classes pequenas).
+- Os comandos também têm nomes em inglês: `geosuite report land-cover municipality|state|region|legal-amazon`.
+
+Dados do MapBiomas: Projeto MapBiomas, Coleção 11 da Série Anual de Mapas de Cobertura e Uso da Terra do Brasil, [brasil.mapbiomas.org](https://brasil.mapbiomas.org), CC BY 4.0.
+
 ## Modelo de domínio (prévia)
 
 A Fase 2 adiciona o domínio tipado e o núcleo geométrico e legal puro. As áreas são medidas no elipsoide GRS80, nunca em Web Mercator:
@@ -158,6 +181,7 @@ As configurações são lidas de variáveis de ambiente com o prefixo `GEOSUITE_
 | Variável | Finalidade | Padrão |
 | --- | --- | --- |
 | `GEOSUITE_EE_PROJECT` | Projeto do Google Cloud registrado no Earth Engine | não definido |
+| `GEOSUITE_EE_SERVICE_ACCOUNT_KEY` | Chave JSON de conta de serviço para o Earth Engine (servidores, CI); sem ela, usa as credenciais do usuário | não definido |
 | `GEOSUITE_CACHE_DIR` | Cache local de dados | diretório de cache do usuário no sistema |
 | `GEOSUITE_CACHE_TTL_DAYS` | Dias até um download em cache ser baixado de novo (`0`: nunca) | `30` |
 | `GEOSUITE_HTTP_TIMEOUT` | Tempo máximo de leitura HTTP, em segundos | `30` |

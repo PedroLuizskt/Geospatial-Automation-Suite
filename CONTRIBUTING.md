@@ -26,7 +26,9 @@ python -m pip install -e ".[dev]"
 pre-commit install
 ```
 
-Optional extras: `.[ee]` installs the Google Earth Engine client.
+Optional extras: `.[ee]` installs the Google Earth Engine client (`python -m pip install -e ".[dev,ee]"`).
+
+The mypy hook of pre-commit checks a snapshot of the staged files (`scripts/precommit_mypy.py` copies the git index to `.mypy_cache/precommit/`), so a commit is type-checked exactly as it will be stored, whatever else is changed or untracked in the working tree.
 
 ## Quality gates
 
@@ -34,14 +36,17 @@ Optional extras: `.[ee]` installs the Google Earth Engine client.
 | --- | --- | --- |
 | Lint and format | `ruff check .` and `ruff format --check .` | No findings |
 | Types | `mypy` | Strict mode over `src`, `tests`, `scripts` and `noxfile.py` |
-| Tests | `pytest --cov` | All green, branch coverage of at least 95% |
+| Tests | `pytest --cov` | All green, branch coverage of at least 95%; every docstring example runs |
 | Everything, as CI runs it | `nox` | Sessions `lint`, `typecheck` and `tests` |
 
-The default test suite never touches the network. Tests marked `integration` (external HTTP services) or `ee` (Google Earth Engine) run only with `pytest --run-integration` or `pytest --run-ee`.
+The default test suite never touches the network. Tests marked `integration` (external HTTP services) or `ee` (Google Earth Engine) run only with `pytest --run-integration` or `pytest --run-ee`. Earth Engine is replaced in tests by `geosuite.testing.FakeEarthEngineGateway`, which answers from tables given in advance and draws plausible map pixels.
 
 `python scripts/check_endpoints.py` (or `nox -s endpoints`) smoke-checks the external services used by the data adapters. Add `--ee --ee-project <project>` to include the Earth Engine assets.
 
-HTTP adapters are tested with [respx](https://lundberg.github.io/respx/) against responses recorded from the real services in `tests/fixtures/<service>/`. Refresh them with the recorder script (`python scripts/record_ibge_fixtures.py` for IBGE) instead of editing them: `manifest.json` stores the SHA-256 of every file and a test fails when a fixture no longer matches it.
+HTTP adapters are tested with [respx](https://lundberg.github.io/respx/) against responses recorded from the real services in `tests/fixtures/<service>/`. Refresh them with the recorder scripts instead of editing them; each writes a `manifest.json` with the sources and their SHA-256:
+
+- `python scripts/record_ibge_fixtures.py`: IBGE responses (a test fails when a fixture no longer matches its manifest);
+- `python scripts/record_mapbiomas_fixtures.py --municipal-xlsx <file> [--ee]`: the MapBiomas legend and the official areas of the parity units (`tests/parity`), plus, with `--ee`, the same areas measured by `geosuite`. The municipal workbook is downloaded by hand from the link the script prints.
 
 ## Branches and commits
 
