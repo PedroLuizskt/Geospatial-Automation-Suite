@@ -11,6 +11,7 @@ from geosuite.exceptions import ConfigurationError
 
 _VARIABLES = (
     "GEOSUITE_EE_PROJECT",
+    "GEOSUITE_EE_SERVICE_ACCOUNT_KEY",
     "GEOSUITE_CACHE_DIR",
     "GEOSUITE_CACHE_TTL_DAYS",
     "GEOSUITE_HTTP_TIMEOUT",
@@ -40,6 +41,7 @@ def test_defaults() -> None:
     assert settings.cache_ttl == timedelta(days=30)
     assert (settings.http_timeout, settings.http_retries) == (30.0, 3)
     assert (settings.author, settings.organization) == (None, None)
+    assert settings.ee_service_account_key is None
 
 
 def test_environment_variables_override_defaults(
@@ -146,3 +148,14 @@ def test_stamp_fields_come_from_the_environment_and_blank_means_unset(
     settings = config.load_settings()
     assert settings.author == "Pedro Luiz"
     assert settings.organization is None
+
+
+def test_service_account_key_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GEOSUITE_EE_SERVICE_ACCOUNT_KEY", " ~/keys/ee.json ")
+    assert config.load_settings().ee_service_account_key == Path("~/keys/ee.json").expanduser()
+    monkeypatch.setenv("GEOSUITE_EE_SERVICE_ACCOUNT_KEY", "   ")
+    assert config.load_settings().ee_service_account_key is None
+    key = Path("~/k.json")
+    assert (
+        config.load_settings(ee_service_account_key=key).ee_service_account_key == key.expanduser()
+    )
