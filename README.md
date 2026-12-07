@@ -30,8 +30,8 @@ The v1 scripts proved the idea, turning days of manual GIS work into minutes, bu
 | 1 | Repository foundation: packaging, tooling and CI | Done |
 | 2 | Domain model and pure core (CRS, areas, Legal Reserve rules) | Done |
 | 3 | Territorial units from the IBGE APIs | Done |
-| 4 | Reusable cartographic layout | In progress |
-| 5 | Earth Engine gateway and MapBiomas land cover | Planned |
+| 4 | Reusable cartographic layout | Done |
+| 5 | Earth Engine gateway and MapBiomas land cover | Done |
 | 6 | Remaining Earth Engine analyses | Planned |
 | 7 | Vector analyses via IBGE WFS and ANA services | Planned |
 | 8 | CAR (SICAR) property and municipal dossiers | Planned |
@@ -84,7 +84,7 @@ nox                                # lint, type-check and tests
 geosuite --version
 ```
 
-Install the Earth Engine client with `python -m pip install -e ".[ee]"`. The script `python scripts/check_endpoints.py` smoke-checks the external services the data adapters will use. See [CONTRIBUTING.md](CONTRIBUTING.md) for conventions and quality gates.
+Install the Earth Engine client with `python -m pip install -e ".[dev,ee]"`. The script `python scripts/check_endpoints.py` smoke-checks the external services the data adapters will use. See [CONTRIBUTING.md](CONTRIBUTING.md) for conventions and quality gates.
 
 ## Official boundaries from IBGE
 
@@ -123,6 +123,29 @@ geosuite report location legal-amazon --basemap none -o amazonia.pdf
 - **Stamp.** Author and organization come from `GEOSUITE_AUTHOR` and `GEOSUITE_ORGANIZATION` and are left out when not set.
 - Portuguese aliases: `geosuite relatorio localizacao municipio|estado|regiao|amazonia-legal`.
 
+## Land use and land cover (MapBiomas)
+
+`geosuite report land-cover` measures land use and land cover of any unit in any set of years of MapBiomas Brasil Collection 11 (1985-2025, 30 m) on Google Earth Engine, and draws one map per year plus a multitemporal summary:
+
+```bash
+earthengine authenticate                                               # once per machine
+geosuite report land-cover municipality "Juiz de Fora" --uf MG        # 1985, 1995, 2005, 2015, 2025 + summary
+geosuite report land-cover state MG --paper a2                        # the same for the whole state
+geosuite report land-cover municipality 3136702 --years 2000-2025:5 --no-maps --lang en
+geosuite report land-cover region Norte --years last --basemap none
+```
+
+- **Versioned data.** A catalog pins each edition to its Earth Engine asset, bands, legend (33 classes, official names and colors) and license (CC BY 4.0). The stamp, the JSON and the CSV name the edition, so every number can be traced to the collection it came from.
+- **True areas, on the server.** `ee.Image.pixelArea()` is summed by class with `ee.Reducer.sum().group()` in the native projection of the image, so each pixel counts with its area on the ellipsoid. The v1 script multiplied pixel counts by a fixed 0.09 ha, about 6% too much in Minas Gerais. Changes between the first and last year come from the same reduction on `from * 1000 + to`.
+- **Whole states.** Large units are cut by a grid into parts of at most 60 million pixels and batches of years; a request that Earth Engine abandons is retried with half the years, then in quarters. Every request is cached on disk and never expires (an edition does not change), so an interrupted run resumes where it stopped and `--offline` redraws a report without credentials.
+- **Pages.** One map per year: the classified image is requested at print resolution on the grid of the map frame (`ee.data.computePixels`), drawn over the basemap, with the classes and their areas, the level-1 shares, native vegetation and the area changed since the first year. A summary page has the level-1 shares per year, the net change per class, the area of the largest classes, the main transitions and notes on how the areas were measured.
+- **Files.** PDF with every page (300 dpi), one PNG per page, JSON with the areas and transitions, and CSV with the hectares of each class in each year. The PDF stores a basemap repeated on every page only once, and photos as JPEG (the classified image stays lossless), so a five-year report of a whole state is about 5 MB instead of 78 MB.
+- **Credentials.** `GEOSUITE_EE_PROJECT` (environment or `.env`) names the Google Cloud project registered for Earth Engine, and the session uses the credentials saved by `earthengine authenticate`. On servers and CI, `GEOSUITE_EE_SERVICE_ACCOUNT_KEY` points to a service-account JSON key instead.
+- **Parity with MapBiomas.** `scripts/record_mapbiomas_fixtures.py` records the official statistics of Juiz de Fora and Minas Gerais and the same areas measured by `geosuite`; `tests/parity` checks that they agree within 3% per class (or 0.1% of the unit for small classes).
+- Portuguese aliases: `geosuite relatorio uso-solo municipio|estado|regiao|amazonia-legal`.
+
+MapBiomas data: Projeto MapBiomas, Coleção 11 da Série Anual de Mapas de Cobertura e Uso da Terra do Brasil, [brasil.mapbiomas.org](https://brasil.mapbiomas.org), CC BY 4.0.
+
 ## Domain model (preview)
 
 Phase 2 adds the typed domain and the pure geometric and legal core. Areas are measured on the GRS80 ellipsoid, never in Web Mercator:
@@ -158,6 +181,7 @@ Settings are read from environment variables prefixed with `GEOSUITE_` or from a
 | Variable | Purpose | Default |
 | --- | --- | --- |
 | `GEOSUITE_EE_PROJECT` | Google Cloud project registered for Earth Engine | not set |
+| `GEOSUITE_EE_SERVICE_ACCOUNT_KEY` | Service-account JSON key for Earth Engine (servers, CI); user credentials when not set | not set |
 | `GEOSUITE_CACHE_DIR` | Local data cache | OS user cache dir |
 | `GEOSUITE_CACHE_TTL_DAYS` | Days before a cached download is fetched again (`0`: never) | `30` |
 | `GEOSUITE_HTTP_TIMEOUT` | HTTP read timeout, in seconds | `30` |
