@@ -27,11 +27,13 @@ repos:
 
   # mypy runs from the project environment so it sees the installed dependencies.
   # Activate .venv before committing (or commit from the VS Code terminal).
+  # It checks a snapshot of the staged files, not the working tree: untracked or
+  # unstaged files never decide whether a commit passes (scripts/precommit_mypy.py).
   - repo: local
     hooks:
       - id: mypy
-        name: mypy (strict)
-        entry: mypy
+        name: mypy (strict, staged snapshot)
+        entry: python scripts/precommit_mypy.py
         language: system
         types_or: [python, toml]
         pass_filenames: false
