@@ -27,7 +27,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Final
+from typing import Final, Protocol
 
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
@@ -72,6 +72,19 @@ TICK_ROOM_PT: Final = 22.0
 BASEMAP_DPI: Final = 150.0
 
 
+class MapLayer(Protocol):
+    """Something drawn on the main map between the basemap and the boundaries.
+
+    Thematic maps add their data this way (a classified raster, for example)
+    without changing the layout: the layer receives the axes once the extent
+    and the printed size are known.
+    """
+
+    def draw(self, ax: Axes, crs: CRS, extent: Extent, size_in: tuple[float, float]) -> None:
+        """Draw into ``ax`` (limits ``extent`` in ``crs``), printed at ``size_in`` inches."""
+        ...
+
+
 @dataclass(frozen=True, slots=True)
 class MainMap:
     """What the main map shows. Geometries are in ``crs``, a projected CRS in meters."""
@@ -84,6 +97,8 @@ class MainMap:
     basemap: Basemap = Basemap.ESRI
     tile_cache: Path | None = None
     pad_fraction: float = 0.08
+    layers: tuple[MapLayer, ...] = ()
+    """Thematic layers, drawn in order over the basemap and under the boundaries."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -206,6 +221,17 @@ class MapSheet:
         """
         if not main.outlines:
             raise ValueError("The main map needs at least one outline to frame")
+        figure, page, boxes = self.new_page()
+        frame = self._draw_main_map(figure, boxes.map_axes, main)
+        scale, heights = self.draw_column(figure, page, panels(frame))
+        return RenderedSheet(figure=figure, frame=frame, font_scale=scale, panel_heights_in=heights)
+
+    def new_page(self) -> tuple[Figure, Axes, SheetBoxes]:
+        """Start a page: the figure, an axes over the whole page (in page fractions) and the boxes.
+
+        The framed map panel is already drawn; pages without a map (charts,
+        tables) put their own axes inside ``boxes.map_panel``.
+        """
         figure = Figure(figsize=self.paper.size_in, facecolor=self.style.page_color)
         boxes = self.boxes()
         page = figure.add_axes((0.0, 0.0, 1.0, 1.0))
@@ -213,9 +239,28 @@ class MapSheet:
         page.set_xlim(0, 1)
         page.set_ylim(0, 1)
         draw_frame(figure, page, boxes.map_panel, self.style)
-        frame = self._draw_main_map(figure, boxes.map_axes, main)
-        scale, heights = self._draw_column(figure, page, boxes, panels(frame))
-        return RenderedSheet(figure=figure, frame=frame, font_scale=scale, panel_heights_in=heights)
+        return figure, page, boxes
+
+    def add_axes(self, figure: Figure, box: PanelBox) -> Axes:
+        """Add an axes covering ``box`` (inches) to a page of this sheet."""
+        return self._axes(figure, box)
+
+    def draw_column(
+        self, figure: Figure, page: Axes, panels: Sequence[SidePanel]
+    ) -> tuple[float, tuple[float, ...]]:
+        """Size and draw the side column of a page from :meth:`new_page`.
+
+        Returns:
+            The font scale used and the height of each panel, in inches.
+        """
+        boxes = self.boxes()
+        scale, heights = self.fit_column(panels, boxes.column, boxes.gap)
+        top = boxes.column.top
+        for side, height in zip(panels, heights, strict=True):
+            box = PanelBox(boxes.column.left, top - height, boxes.column.width, height)
+            side.panel.draw(figure, page, box, self.style, scale)
+            top -= height + boxes.gap
+        return scale, tuple(heights)
 
     def _axes(self, figure: Figure, box: PanelBox) -> Axes:
         page_width, page_height = self.paper.size_in
@@ -256,6 +301,10 @@ class MapSheet:
             ground_height = (ymax - ymin) * meters_per_unit
             zoom = tile_zoom((ground_width, ground_height), box.width, latitude, dpi=BASEMAP_DPI)
         attribution = add_basemap(ax, main.crs, main.basemap, zoom=zoom, cache_dir=main.tile_cache)
+        for layer in main.layers:
+            layer.draw(ax, main.crs, extent, (box.width, box.height))
+            ax.set_xlim(xmin, xmax)
+            ax.set_ylim(ymin, ymax)
         if main.context_lines:
             draw_polygons(
                 ax,
@@ -317,17 +366,6 @@ class MapSheet:
             caps = [p.panel.max_height(column.width, self.style, scale) for p in panels]
             heights = share_slack(needs, [p.grow for p in panels], caps, available - total)
         return scale, [height / POINTS_PER_INCH for height in heights]
-
-    def _draw_column(
-        self, figure: Figure, page: Axes, boxes: SheetBoxes, panels: Sequence[SidePanel]
-    ) -> tuple[float, tuple[float, ...]]:
-        scale, heights = self.fit_column(panels, boxes.column, boxes.gap)
-        top = boxes.column.top
-        for side, height in zip(panels, heights, strict=True):
-            box = PanelBox(boxes.column.left, top - height, boxes.column.width, height)
-            side.panel.draw(figure, page, box, self.style, scale)
-            top -= height + boxes.gap
-        return scale, tuple(heights)
 
 
 def share_slack(
