@@ -75,7 +75,7 @@ dev = [
   "pytest-cov>=6.0",
   # Mocks httpx at the transport level, so adapters run unchanged against recorded responses.
   "respx>=0.22",
-  "ruff==0.17.6",
+  "ruff==0.17.7",
   "types-defusedxml>=0.7",
   "types-openpyxl>=3.1",
   "types-shapely>=2.0",
