@@ -86,6 +86,19 @@ class FakeBackend:
             return self.pixel_values
         return np.full((grid.height, grid.width), 3, dtype=np.uint8)
 
+    # Recipe calls are covered in test_ee_layer_client.py.
+    def value_areas(self, *_args: Any) -> list[dict[str, float]]:
+        raise NotImplementedError
+
+    def band_integrals(self, *_args: Any) -> dict[str, dict[str, float]]:
+        raise NotImplementedError
+
+    def layer_pixels(self, *_args: Any) -> NDArray[np.uint8]:
+        raise NotImplementedError
+
+    def monthly_scenes(self, *_args: Any) -> dict[str, list[int]]:
+        raise NotImplementedError
+
 
 def client(
     backend: FakeBackend,
@@ -182,7 +195,7 @@ def test_large_regions_are_split_and_summed(
     assert len({part.wkt for _, part in backend.calls}) > 1
     assert areas["classification_1985"][3] == pytest.approx(6.0e6)
     assert areas["classification_2025"][15] == pytest.approx(5.0e6)
-    assert "Earth Engine: Big split into" in caplog.text
+    assert "Earth Engine: class areas of Big split into" in caplog.text
 
 
 def test_too_large_requests_are_retried_with_half_the_bands(

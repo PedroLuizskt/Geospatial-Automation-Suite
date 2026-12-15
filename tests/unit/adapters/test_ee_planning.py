@@ -88,3 +88,12 @@ def test_batches_follow_the_bands_per_request() -> None:
     plan = RequestPlan(parts=(SQUARE,), bands_per_request=2, pixels=1.0)
     assert plan.batches(["a", "b", "c", "d", "e"]) == [["a", "b"], ["c", "d"], ["e"]]
     assert plan.batches([]) == []
+
+
+def test_weighted_work_splits_sooner() -> None:
+    light = plan_requests(SQUARE, 1, 30.0)
+    heavy = plan_requests(SQUARE, 1, 30.0, weight=10.0)
+    assert len(light.parts) == 1
+    assert len(heavy.parts) >= math.ceil(10 * light.pixels / MAX_PART_PIXELS)
+    assert heavy.pixels == light.pixels  # pixels stay unweighted
+    assert plan_requests(SQUARE, 30, 30.0, weight=4.0).bands_per_request == 4

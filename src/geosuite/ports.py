@@ -8,9 +8,12 @@ The cache vocabulary (:class:`CacheKey`, :class:`CachePolicy`,
 :class:`CachedPayload`) lives here too, because adapters of different services
 share one cache and must agree on what a key is.
 
-:class:`EarthEngineGateway` is the only way analyses reach Google Earth Engine:
-three questions (areas per class, areas per transition, pixels for a map), with
-plain Python and NumPy answers.
+:class:`EarthEngineGateway` is the only way analyses reach Google Earth Engine.
+Land cover asks for areas per class and per transition of a classified asset;
+the other themes describe the image they need as a recipe
+(:mod:`geosuite.domain.layers`) and ask for areas per value, sums per band,
+pixels for a map or the satellite scenes of each month. Every answer is plain
+Python and NumPy.
 """
 
 from __future__ import annotations
@@ -31,6 +34,8 @@ from geosuite.core.geometry import Polygonal
 from geosuite.core.raster import PixelGrid
 from geosuite.domain.aoi import AOI
 from geosuite.domain.gazetteer import Gazetteer
+from geosuite.domain.layers import Layer
+from geosuite.domain.statistics import BandIntegral, SceneCount
 from geosuite.domain.territory import Municipality, Region, State
 
 type CacheParam = str | int | float | bool | None
@@ -153,12 +158,12 @@ class BoundaryProvider(Protocol):
 
 
 class EarthEngineGateway(Protocol):
-    """Server-side statistics and pixels of classified Earth Engine images.
+    """Server-side statistics and pixels of Earth Engine images.
 
     Regions are polygons in SIRGAS 2000 longitude/latitude (Earth Engine reads
     them as WGS 84, less than a meter apart), and areas are square meters of
-    the ellipsoid, computed per native pixel (``ee.Image.pixelArea``). Pixel
-    value 0 (not mapped) is never returned as a class.
+    the ellipsoid, computed per pixel (``ee.Image.pixelArea``). Pixel value 0
+    (not mapped, no class) is never returned as a class or value.
     """
 
     def class_areas(
@@ -200,5 +205,65 @@ class EarthEngineGateway(Protocol):
 
         Returns:
             An array of ``grid.height`` rows by ``grid.width`` columns.
+        """
+        ...
+
+    def value_areas(self, layer: Layer, region: Polygonal, *, label: str = "") -> dict[int, float]:
+        """Area of each value of a one-band integer layer (classes or bins) inside ``region``.
+
+        Args:
+            layer: A layer whose values are integers, e.g. a
+                :class:`~geosuite.domain.layers.ClassifiedLayer` or
+                :class:`~geosuite.domain.layers.BinnedLayer`.
+            region: Area of interest, longitude/latitude.
+            label: What the region is, for log lines.
+
+        Returns:
+            ``value -> m²``.
+        """
+        ...
+
+    def band_integrals(
+        self, layer: Layer, region: Polygonal, *, label: str = ""
+    ) -> dict[str, BandIntegral]:
+        """For every band of ``layer``: the area with data and the integral of the value over it.
+
+        Returns:
+            ``band -> (m², value · m²)``; the mean is their ratio.
+        """
+        ...
+
+    def layer_pixels(
+        self, layer: Layer, region: Polygonal, grid: PixelGrid, *, label: str = ""
+    ) -> NDArray[np.uint8]:
+        """Values (1-255) of a one-band integer layer on ``grid``, 0 outside ``region``.
+
+        Returns:
+            An array of ``grid.height`` rows by ``grid.width`` columns.
+        """
+        ...
+
+    def monthly_scenes(  # noqa: PLR0913 - the cloud filter is part of the question
+        self,
+        collection_id: str,
+        region: Polygonal,
+        year: int,
+        *,
+        cloud_property: str,
+        max_cloud: float,
+        label: str = "",
+    ) -> tuple[SceneCount, ...]:
+        """Scenes of an image collection over ``region`` in each month of ``year``.
+
+        Args:
+            collection_id: Image collection, e.g. Sentinel-2 surface reflectance.
+            region: Area of interest, longitude/latitude.
+            year: Calendar year.
+            cloud_property: Image property with the cloud percentage of a scene.
+            max_cloud: Scenes under this percentage count as clear.
+            label: What the region is, for log lines.
+
+        Returns:
+            Twelve counts, January first.
         """
         ...
