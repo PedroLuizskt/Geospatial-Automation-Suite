@@ -32,7 +32,7 @@ The v1 scripts proved the idea, turning days of manual GIS work into minutes, bu
 | 3 | Territorial units from the IBGE APIs | Done |
 | 4 | Reusable cartographic layout | Done |
 | 5 | Earth Engine gateway and MapBiomas land cover | Done |
-| 6 | Remaining Earth Engine analyses | Planned |
+| 6 | Remaining Earth Engine analyses | Done |
 | 7 | Vector analyses via IBGE WFS and ANA services | Planned |
 | 8 | CAR (SICAR) property and municipal dossiers | Planned |
 | 9 | Orchestration, integrated dossier and final CLI | Planned |
@@ -145,6 +145,63 @@ geosuite report land-cover region Norte --years last --basemap none
 - Portuguese aliases: `geosuite relatorio uso-solo municipio|estado|regiao|amazonia-legal`.
 
 MapBiomas data: Projeto MapBiomas, Coleção 11 da Série Anual de Mapas de Cobertura e Uso da Terra do Brasil, [brasil.mapbiomas.org](https://brasil.mapbiomas.org), CC BY 4.0.
+
+## Raster themes on Earth Engine
+
+Nine more reports measure a raster theme over any unit and draw a map page and a summary page, from the same command shape:
+
+```bash
+geosuite report slope municipality "Juiz de Fora" --uf MG             # EMBRAPA relief classes, NASADEM
+geosuite report soil-texture state MG                                 # textural group 0-30 cm, MapBiomas Solo C3
+geosuite report soil-carbon municipality 3136702 --period 1985,2005,2024 # stock map (2024) and series
+geosuite report precipitation state MG --period 1991-2020             # CHIRPS v3 normal, monthly and yearly
+geosuite report surface-temperature region Nordeste                   # MODIS daytime LST, 2013-2022
+geosuite report ndvi municipality "Juiz de Fora" --uf MG --period 2025 # Sentinel-2, clearest month of 2025
+geosuite report evi state MG --period 2025-08
+geosuite report forest-type legal-amazon                              # primary and secondary forests, 2020
+geosuite report tree-proximate-people state MG                        # FAO people near trees, 2019
+```
+
+| Theme | Data (Earth Engine) | Map classes | Summary |
+| --- | --- | --- | --- |
+| `slope` | NASADEM (30 m) | 6 EMBRAPA relief classes, in percent | class shares, slope distribution, elevation |
+| `soil-texture` | MapBiomas Solo Collection 3 (30 m) | SiBCS textural group, 0-30 cm | class shares |
+| `soil-carbon` | MapBiomas Solo Collection 3 (30 m, 1985-2024) | 9 stock classes (t/ha), last year | class shares, mean stock per year, total stock |
+| `precipitation` | CHIRPS v3 pentads (0.05°) | mean yearly total, 10 classes | monthly climatology, total of each year |
+| `surface-temperature` | MODIS MOD11A2 v6.1 (1 km, up to 2022) | mean daytime LST, 9 classes | monthly climatology, mean of each year |
+| `ndvi`, `evi` | Sentinel-2 L2A harmonized + Cloud Score+ (10 m) | median of the clear pixels of a month | class shares, scenes per month |
+| `forest-type` | NASA/ORNL 2020 forest classification (30 m) | primary, young and old secondary forest | class shares |
+| `tree-proximate-people` | FAO TPP 2019 (100 m) | people per hectare in or within 1 km of farmland with 10% tree cover or more | class shares, four totals |
+
+- **Recipes, not scripts.** Each theme describes the image it needs as data (`geosuite.domain.layers`: a stored band, a slope, a collection reduced per year or month, a Sentinel-2 composite, classes or bins of any of them); the Earth Engine adapter compiles it, and its canonical JSON is the cache key. Assets named by depth or year (`pick`) are looked up once, whether the publisher stores an image, a collection or a folder.
+- **Statistics from area histograms.** For a continuous theme the server returns the area of the unit in each value bin (`ee.Reducer.sum().group()` over `ee.Image.pixelArea()`), so class areas, quantiles, mean and extremes are all weighted by the true pixel area and exact to the bin width; parts of a state simply add up. Totals (carbon stock, people) and series (rain per year and month) come from sums of value times area per band.
+- **Corrections over v1.** Slope uses the six EMBRAPA classes in percent (v1 used five, cut in degrees, and never ran: `os` was not imported); soil carbon moves to Collection 3; rainfall and temperature come from documented collections instead of local rasters; NDVI uses surface reflectance with Cloud Score+ instead of Landsat 9 top-of-atmosphere, and the month comes from a scene survey printed in the report.
+- **Periods.** `--period` takes the years of a series (`1985,2005,2024`), a range of whole years for a climate normal (`1991-2020`; defaults: the last 30 complete years of rain and 2013-2022 of temperature, because Terra's overpass drifted from about 10:30 toward 9:00 after 2022 and cools later daytime temperatures) or a month (`2025-08`; a year alone picks its clearest month). Themes without a period reject it.
+- **Whole states.** Requests are split like land cover; slopes and composites count as heavier work, and Sentinel-2 statistics of states use pixels of about 100 m. Results are cached and never expire.
+- **Files.** PDF (map and summary), one PNG per page, the measurements as JSON and the area and share of each class as CSV.
+- Portuguese aliases: `declividade`, `textura-solo`, `carbono-solo`, `precipitacao`, `temperatura-superficie`, `tipologia-florestal` and `pessoas-arvores`, with `municipio|estado|regiao|amazonia-legal`.
+
+`tests/earthengine` measures every theme over a small sample of Juiz de Fora on the real Earth Engine (`pytest tests/earthengine --run-ee -v`). Offline, the same analysis runs on the demo world of `geosuite.testing.demo`:
+
+```python
+from shapely.geometry import box
+
+from geosuite.analyses.themes import ThemeAnalysis
+from geosuite.domain import AOI, UF, Municipality
+from geosuite.domain.catalog import get_theme
+from geosuite.testing.demo import demo_gateway
+
+aoi = AOI(
+    unit=Municipality(geocode="3136702", name="Juiz de Fora", uf=UF.MG),
+    geometry=box(-43.60, -21.90, -43.20, -21.60),
+)
+gateway = demo_gateway(aoi.area_ha() * 10_000)  # EarthEngineClient on the real thing
+result = ThemeAnalysis(gateway, get_theme("slope")).run(aoi)
+dominant = result.dominant()
+assert dominant is not None and dominant.label == "Undulating (8-20%)"
+slope = result.statistic("slope")
+assert slope is not None and 10 < slope.median < 20  # area-weighted, from the histogram
+```
 
 ## Domain model (preview)
 

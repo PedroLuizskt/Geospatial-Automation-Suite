@@ -32,7 +32,7 @@ Os scripts da v1 provaram a ideia, transformando dias de trabalho manual de SIG 
 | 3 | Unidades territoriais pelas APIs do IBGE | Concluída |
 | 4 | Layout cartográfico reutilizável | Concluída |
 | 5 | Gateway do Earth Engine e uso do solo do MapBiomas | Concluída |
-| 6 | Demais análises no Earth Engine | Planejada |
+| 6 | Demais análises no Earth Engine | Concluída |
 | 7 | Análises vetoriais via WFS do IBGE e serviços da ANA | Planejada |
 | 8 | Dossiês de imóvel e municipal do CAR (SICAR) | Planejada |
 | 9 | Orquestração, dossiê integrado e CLI final | Planejada |
@@ -145,6 +145,63 @@ geosuite relatorio uso-solo regiao Norte --years last --basemap none
 - Os comandos também têm nomes em inglês: `geosuite report land-cover municipality|state|region|legal-amazon`.
 
 Dados do MapBiomas: Projeto MapBiomas, Coleção 11 da Série Anual de Mapas de Cobertura e Uso da Terra do Brasil, [brasil.mapbiomas.org](https://brasil.mapbiomas.org), CC BY 4.0.
+
+## Temas raster no Earth Engine
+
+Nove novos relatórios medem um tema raster em qualquer unidade e desenham uma página de mapa e uma de resumo, com o mesmo formato de comando:
+
+```bash
+geosuite relatorio declividade municipio "Juiz de Fora" --uf MG        # classes de relevo da EMBRAPA, NASADEM
+geosuite relatorio textura-solo estado MG                              # grupamento textural 0-30 cm, MapBiomas Solo C3
+geosuite relatorio carbono-solo municipio 3136702 --period 1985,2005,2024 # mapa do estoque (2024) e série
+geosuite relatorio precipitacao estado MG --period 1991-2020           # normal do CHIRPS v3, mensal e anual
+geosuite relatorio temperatura-superficie regiao Nordeste              # LST diurna do MODIS, 2013-2022
+geosuite relatorio ndvi municipio "Juiz de Fora" --uf MG --period 2025 # Sentinel-2, mês mais limpo de 2025
+geosuite relatorio evi estado MG --period 2025-08
+geosuite relatorio tipologia-florestal amazonia-legal                  # florestas primárias e secundárias, 2020
+geosuite relatorio pessoas-arvores estado MG                           # pessoas próximas a árvores (FAO), 2019
+```
+
+| Tema | Dados (Earth Engine) | Classes do mapa | Resumo |
+| --- | --- | --- | --- |
+| `declividade` | NASADEM (30 m) | 6 classes de relevo da EMBRAPA, em porcentagem | participação das classes, distribuição da declividade, altitude |
+| `textura-solo` | MapBiomas Solo Coleção 3 (30 m) | grupamento textural do SiBCS, 0-30 cm | participação das classes |
+| `carbono-solo` | MapBiomas Solo Coleção 3 (30 m, 1985-2024) | 9 classes de estoque (t/ha), último ano | participação das classes, estoque médio por ano, estoque total |
+| `precipitacao` | Pêntadas do CHIRPS v3 (0,05°) | total anual médio, 10 classes | climatologia mensal, total de cada ano |
+| `temperatura-superficie` | MODIS MOD11A2 v6.1 (1 km, até 2022) | LST diurna média, 9 classes | climatologia mensal, média de cada ano |
+| `ndvi`, `evi` | Sentinel-2 L2A harmonizado + Cloud Score+ (10 m) | mediana dos pixels limpos do mês | participação das classes, cenas por mês |
+| `tipologia-florestal` | Classificação florestal 2020 da NASA/ORNL (30 m) | floresta primária, secundária jovem e antiga | participação das classes |
+| `pessoas-arvores` | TPP 2019 da FAO (100 m) | pessoas por hectare em terras agrícolas com 10% ou mais de cobertura arbórea, ou a até 1 km delas | participação das classes, quatro totais |
+
+- **Receitas, não scripts.** Cada tema descreve como dado a imagem de que precisa (`geosuite.domain.layers`: uma banda armazenada, uma declividade, uma coleção reduzida por ano ou mês, um composto do Sentinel-2, classes ou intervalos de qualquer uma delas); o adaptador do Earth Engine a compila, e o seu JSON canônico é a chave do cache. Assets identificados por profundidade ou ano (`pick`) são consultados uma vez, seja o produto publicado como imagem, coleção ou pasta.
+- **Estatísticas a partir de histogramas de área.** Nos temas contínuos, o servidor devolve a área da unidade em cada intervalo de valor (`ee.Reducer.sum().group()` sobre `ee.Image.pixelArea()`); assim, as áreas das classes, os quantis, a média e os extremos são todos ponderados pela área real do pixel e exatos até a largura do intervalo, e as partes de um estado simplesmente se somam. Os totais (estoque de carbono, pessoas) e as séries (chuva por ano e por mês) saem de somas de valor vezes área por banda.
+- **Correções em relação à v1.** A declividade usa as seis classes da EMBRAPA em porcentagem (a v1 usava cinco, cortadas em graus, e nunca rodava: faltava `import os`); o carbono do solo passa para a Coleção 3; chuva e temperatura vêm de coleções documentadas em vez de rasters locais; o NDVI usa reflectância de superfície com Cloud Score+ em vez de Landsat 9 no topo da atmosfera, e o mês sai de um levantamento de cenas impresso no relatório.
+- **Períodos.** O `--period` recebe os anos de uma série (`1985,2005,2024`), um intervalo de anos completos para uma normal climática (`1991-2020`; padrão: os últimos 30 anos completos para a chuva e 2013-2022 para a temperatura, porque depois de 2022 a passagem do Terra derivou de cerca de 10h30 para perto de 9h e esfria as temperaturas diurnas) ou um mês (`2025-08`; só o ano escolhe o seu mês mais limpo). Temas sem período o recusam.
+- **Estados inteiros.** As requisições são divididas como no uso do solo; declividade e compostos contam como trabalho mais pesado, e as estatísticas do Sentinel-2 de estados usam pixels de cerca de 100 m. Os resultados ficam em cache e não expiram.
+- **Arquivos.** PDF (mapa e resumo), um PNG por página, as medições em JSON e a área e a participação de cada classe em CSV.
+- Os comandos também têm nomes em inglês: `slope`, `soil-texture`, `soil-carbon`, `precipitation`, `surface-temperature`, `ndvi`, `evi`, `forest-type` e `tree-proximate-people`, com `municipality|state|region|legal-amazon`.
+
+O `tests/earthengine` mede cada tema numa amostra pequena de Juiz de Fora no Earth Engine real (`pytest tests/earthengine --run-ee -v`). Sem rede, a mesma análise roda no mundo demo de `geosuite.testing.demo`:
+
+```python
+from shapely.geometry import box
+
+from geosuite.analyses.themes import ThemeAnalysis
+from geosuite.domain import AOI, UF, Municipality
+from geosuite.domain.catalog import get_theme
+from geosuite.testing.demo import demo_gateway
+
+aoi = AOI(
+    unit=Municipality(geocode="3136702", name="Juiz de Fora", uf=UF.MG),
+    geometry=box(-43.60, -21.90, -43.20, -21.60),
+)
+gateway = demo_gateway(aoi.area_ha() * 10_000)  # EarthEngineClient no Earth Engine real
+result = ThemeAnalysis(gateway, get_theme("slope")).run(aoi)
+dominante = result.dominant()
+assert dominante is not None and dominante.label == "Undulating (8-20%)"
+declividade = result.statistic("slope")
+assert declividade is not None and 10 < declividade.median < 20  # ponderada pela área
+```
 
 ## Modelo de domínio (prévia)
 
