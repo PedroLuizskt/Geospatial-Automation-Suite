@@ -9,6 +9,7 @@ around large units, the title lines and the technical stamp.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import date
 from typing import Final
 
@@ -25,7 +26,7 @@ from geosuite.exceptions import DataSourceError
 from geosuite.log import get_logger
 from geosuite.ports import BoundaryProvider
 from geosuite.rendering.labels import Language, cite, format_date, label
-from geosuite.rendering.layout import MapFrame, scale_text
+from geosuite.rendering.layout import MapFrame, SidePanel, scale_text
 from geosuite.rendering.panels import InsetMap, LocatorPanel, TablePanel, TitlePanel
 from geosuite.rendering.styles import PaperSize
 
@@ -178,3 +179,44 @@ def sources_of(
     if context is not None:
         sources.append((label("situation_source", lang), context))
     return sources
+
+
+@dataclass(frozen=True, slots=True)
+class PageContext:
+    """What every page of one report shares: the unit, the context states and the stamp fields.
+
+    Attributes:
+        aoi: The unit and its boundary, in any CRS.
+        geographic: The same in SIRGAS 2000 longitude/latitude.
+        states: State boundaries for the situation maps and context lines.
+        sources: ``(row label, provenance)`` cited in the stamp.
+        paper: Page format.
+        lang: Language of the report.
+        author: Printed in the stamp when given.
+        organization: Printed in the stamp when given.
+        today: Date in the stamp.
+    """
+
+    aoi: AOI
+    geographic: AOI
+    states: dict[UF, AOI]
+    sources: tuple[tuple[str, Provenance], ...]
+    paper: PaperSize
+    lang: Language
+    author: str | None
+    organization: str | None
+    today: date
+
+    def stamp(self, product: str, frame: MapFrame | None) -> SidePanel:
+        """Technical stamp of a page (``frame`` is ``None`` on pages without a map)."""
+        panel = stamp_panel(
+            product,
+            self.sources,
+            frame,
+            self.paper,
+            self.lang,
+            author=self.author,
+            organization=self.organization,
+            today=self.today,
+        )
+        return SidePanel(panel, grow=1.0)
