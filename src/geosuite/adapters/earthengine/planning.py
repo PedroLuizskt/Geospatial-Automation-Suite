@@ -111,11 +111,12 @@ def quarter(region: Polygonal) -> tuple[Polygonal, ...]:
     return tuple(_cells(region, 2, 2))
 
 
-def plan_requests(
+def plan_requests(  # noqa: PLR0913 - the limits are keyword-only tuning knobs
     region: Polygonal,
     band_count: int,
     scale_m: float,
     *,
+    weight: float = 1.0,
     max_part_pixels: float = MAX_PART_PIXELS,
     max_request_pixels: float = MAX_REQUEST_PIXELS,
 ) -> RequestPlan:
@@ -124,14 +125,16 @@ def plan_requests(
     Args:
         region: Region, longitude/latitude.
         band_count: Number of bands to summarize.
-        scale_m: Native pixel size of the image, in meters.
-        max_part_pixels: Largest part, in pixels per band.
-        max_request_pixels: Largest request, in pixels times bands.
+        scale_m: Pixel size the statistic is computed at, in meters.
+        weight: Work per pixel and band relative to reading a stored band
+            (a slope reads a neighbourhood, a composite many scenes).
+        max_part_pixels: Largest part, in weighted pixels per band.
+        max_request_pixels: Largest request, in weighted pixels times bands.
     """
     pixels = estimate_pixels(region, scale_m)
-    count = max(1, math.ceil(pixels / max_part_pixels))
+    count = max(1, math.ceil(pixels * weight / max_part_pixels))
     parts = split_region(region, count) if count > 1 else (region,)
-    largest = max(estimate_pixels(part, scale_m) for part in parts)
+    largest = max(estimate_pixels(part, scale_m) for part in parts) * weight
     per_request = max(1, math.floor(max_request_pixels / max(largest, 1.0)))
     return RequestPlan(
         parts=parts,
