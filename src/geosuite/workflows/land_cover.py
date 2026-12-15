@@ -55,8 +55,6 @@ from geosuite.domain.aoi import AOI
 from geosuite.domain.catalog import DEFAULT_LAND_COVER, land_cover_dataset
 from geosuite.domain.datasets import ClassificationDataset
 from geosuite.domain.land_cover import LandCoverResult
-from geosuite.domain.provenance import Provenance
-from geosuite.domain.territory import UF
 from geosuite.log import get_logger
 from geosuite.ports import BoundaryProvider, CachePolicy, EarthEngineGateway
 from geosuite.rendering.basemaps import Basemap
@@ -82,11 +80,11 @@ from geosuite.reporting.documents import (
 )
 from geosuite.workflows.aoi import AOIService
 from geosuite.workflows.sheets import (
+    PageContext,
     StateContext,
     context_lines,
     locator_panel,
     sources_of,
-    stamp_panel,
     title_panel,
 )
 
@@ -163,32 +161,6 @@ class YearPixels:
         )
 
 
-@dataclass(frozen=True, slots=True)
-class _Page:
-    """What every page of one report shares."""
-
-    aoi: AOI
-    geographic: AOI
-    states: dict[UF, AOI]
-    sources: tuple[tuple[str, Provenance], ...]
-    options: LandCoverReportOptions
-    today: date
-
-    def stamp(self, product: str, frame: MapFrame | None) -> SidePanel:
-        options = self.options
-        panel = stamp_panel(
-            label(product, options.lang),
-            self.sources,
-            frame,
-            options.paper,
-            options.lang,
-            author=options.author,
-            organization=options.organization,
-            today=self.today,
-        )
-        return SidePanel(panel, grow=1.0)
-
-
 class LandCoverService:
     """Measure and draw land cover reports from official boundaries and Earth Engine."""
 
@@ -249,12 +221,15 @@ class LandCoverService:
             for item in result.provenance
             if item.uri == self.dataset.asset_id
         )
-        page = _Page(
+        page = PageContext(
             aoi=aoi,
             geographic=aoi.to_crs(SIRGAS2000_GEOGRAPHIC),
             states=states,
             sources=(*sources_of(aoi, self._states.provenance(), lang), *cover),
-            options=options,
+            paper=options.paper,
+            lang=lang,
+            author=options.author,
+            organization=options.organization,
             today=options.today or date.today(),
         )
         sheet = MapSheet(options.paper, style=IEF_TR, lang=lang)
@@ -262,7 +237,7 @@ class LandCoverService:
         names: list[str] = []
         if options.maps:
             for year in result.years:
-                pages.append(self._map_page(sheet, page, result, year))
+                pages.append(self._map_page(sheet, page, options, result, year))
                 names.append(str(year))
         log.info("Drawing the land cover summary of %s", aoi.label)
         figure, _ = render_summary(
@@ -282,8 +257,15 @@ class LandCoverService:
     def _edition(self, years: str) -> str:
         return f"{years} | {self.dataset.publisher} {self.dataset.edition}"
 
-    def _map_page(self, sheet: MapSheet, page: _Page, result: LandCoverResult, year: int) -> Figure:
-        options, lang, legend = page.options, page.options.lang, self.dataset.legend
+    def _map_page(
+        self,
+        sheet: MapSheet,
+        page: PageContext,
+        options: LandCoverReportOptions,
+        result: LandCoverResult,
+        year: int,
+    ) -> Figure:
+        lang, legend = page.lang, self.dataset.legend
         log.info(
             "Drawing the %s land cover map of %s in %d",
             options.paper.display_name,
@@ -316,13 +298,13 @@ class LandCoverService:
                 SidePanel(
                     statistics_panel(result, year, legend, lang, crs_label(frame.crs)), grow=1.0
                 ),
-                page.stamp("land_cover_product", frame),
+                page.stamp(label("land_cover_product", lang), frame),
             ]
 
         return sheet.render(main, panels).figure
 
-    def _summary_panels(self, page: _Page, result: LandCoverResult) -> list[SidePanel]:
-        lang, legend = page.options.lang, self.dataset.legend
+    def _summary_panels(self, page: PageContext, result: LandCoverResult) -> list[SidePanel]:
+        lang, legend = page.lang, self.dataset.legend
         first, last = result.years[0], result.years[-1]
         span = str(first) if first == last else f"{first}-{last}"
         title = title_panel(
@@ -336,7 +318,7 @@ class LandCoverService:
         if transitions is not None:
             panels.append(SidePanel(transitions, grow=1.0))
         panels.append(SidePanel(notes_panel(result, self.dataset, lang), grow=1.0))
-        panels.append(page.stamp("land_cover_summary_product", None))
+        panels.append(page.stamp(label("land_cover_summary_product", lang), None))
         return panels
 
 
