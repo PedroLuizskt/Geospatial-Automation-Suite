@@ -256,7 +256,8 @@ def notes_panel(
     return TablePanel(heading=label("notes", lang), rows=rows)
 
 
-def _style_axes(ax: Axes, style: SheetStyle, title: str) -> None:
+def style_axes(ax: Axes, style: SheetStyle, title: str) -> None:
+    """Chart look of the reports: bold title on the left, light grid, no top or right spine."""
     ax.set_title(
         title,
         loc="left",
@@ -335,7 +336,7 @@ def draw_group_shares(  # noqa: PLR0913 - the legend offset comes from the page 
     ax.set_ylim(0, PERCENT)
     ax.set_yticks([0, 25, 50, 75, 100], ["0%", "25%", "50%", "75%", "100%"])
     ax.grid(axis="y", color=GRID_COLOR, linewidth=0.5, zorder=0)
-    _style_axes(ax, style, label("share_by_group", lang))
+    style_axes(ax, style, label("share_by_group", lang))
     handles = [
         Patch(facecolor=group.color, edgecolor=EDGE_COLOR, linewidth=0.4, label=group.name(names))
         for group in legend.groups
@@ -374,7 +375,7 @@ def draw_net_change(
         key=lambda item: (-abs(item[1]), item[0]),
     )[:MAX_CHANGE_BARS]
     ranked.sort(key=lambda item: item[1])
-    _style_axes(ax, style, title)
+    style_axes(ax, style, title)
     if not ranked:
         ax.set_xticks([])
         ax.set_yticks([])
