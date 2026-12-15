@@ -9,9 +9,12 @@ Commands:
     aoi     Resolve a region, state, municipality or the Legal Amazon and fetch
             its official IBGE boundary (``geosuite aoi municipality --help``).
     report  Cartographic products; ``report location`` draws the location map
-            of a unit as PDF, PNG, JSON and KMZ, and ``report land-cover`` the
+            of a unit as PDF, PNG, JSON and KMZ, ``report land-cover`` the
             multitemporal land use and land cover report from MapBiomas on Earth
-            Engine (``geosuite report land-cover --help``).
+            Engine, and ``report slope``, ``soil-texture``, ``soil-carbon``,
+            ``precipitation``, ``surface-temperature``, ``ndvi``, ``evi``,
+            ``forest-type`` and ``tree-proximate-people`` the raster theme
+            reports (``geosuite report slope --help``).
 
 Data (summaries) goes to stdout and log lines ([INFO], [OK], [AVISO], [ERRO])
 to stderr, so ``geosuite aoi ... > summary.txt`` keeps only the data.
@@ -23,6 +26,7 @@ import importlib.util
 import platform
 import sys
 from collections.abc import Callable, Sequence
+from datetime import date
 from pathlib import Path
 from typing import Annotated, NamedTuple
 
@@ -35,8 +39,10 @@ from geosuite.adapters.ibge.malhas import MeshQuality
 from geosuite.config import load_settings
 from geosuite.core.crs import crs_label
 from geosuite.domain.aoi import AOI
-from geosuite.domain.catalog import land_cover_dataset
+from geosuite.domain.catalog import THEMES, get_theme, land_cover_dataset
 from geosuite.domain.mapbiomas import NATIVE_VEGETATION_GROUPS
+from geosuite.domain.periods import Period
+from geosuite.domain.themes.base import Theme, text
 from geosuite.exceptions import ExportError, GeoSuiteError
 from geosuite.log import configure_logging, get_logger
 from geosuite.ports import CachePolicy
@@ -58,6 +64,13 @@ from geosuite.workflows.location_map import (
     LocationMapService,
     export_location_map,
     open_location_service,
+)
+from geosuite.workflows.themes import (
+    ThemeReport,
+    ThemeReportOptions,
+    ThemeService,
+    export_theme,
+    open_theme_service,
 )
 
 log = get_logger(__name__)
@@ -795,6 +808,266 @@ land_cover_app.command("municipio", hidden=True)(land_cover_municipality)
 land_cover_app.command("estado", hidden=True)(land_cover_state)
 land_cover_app.command("regiao", hidden=True)(land_cover_region)
 land_cover_app.command("amazonia-legal", hidden=True)(land_cover_legal_amazon)
+
+
+# ---------------------------------------------------------------------------
+# geosuite report <theme>: slope, soil, climate, vegetation and forests
+# ---------------------------------------------------------------------------
+ThemePdfOption = Annotated[
+    Path | None,
+    typer.Option(
+        "--output",
+        "-o",
+        help="PDF to write; PNG, JSON and CSV beside it (default: outputs/<unit>_<theme>.pdf).",
+        dir_okay=False,
+    ),
+]
+PeriodOption = Annotated[
+    str | None,
+    typer.Option(
+        "--period",
+        "-p",
+        help=(
+            "Years ('1985,2005,2024'), a range of years ('1991-2020') or a month ('2025-08'), "
+            "depending on the theme (see 'geosuite report <theme> --help'); themes without a "
+            "period reject it."
+        ),
+    ),
+]
+ThemeJsonOption = Annotated[
+    bool, typer.Option("--json/--no-json", help="Also write the measurements as JSON.")
+]
+ThemeCsvOption = Annotated[
+    bool, typer.Option("--csv/--no-csv", help="Also write the area of each class as CSV.")
+]
+THEME_ALIASES: dict[str, str] = {
+    "slope": "declividade",
+    "soil-texture": "textura-solo",
+    "soil-carbon": "carbono-solo",
+    "precipitation": "precipitacao",
+    "surface-temperature": "temperatura-superficie",
+    "forest-type": "tipologia-florestal",
+    "tree-proximate-people": "pessoas-arvores",
+}
+"""Portuguese names of the theme commands (hidden aliases)."""
+
+
+class ThemeRequest(NamedTuple):
+    """Options shared by the ``report <theme>`` commands."""
+
+    theme: str
+    period: str | None
+    output: Path | None
+    png: bool
+    json: bool
+    csv: bool
+    basemap: Basemap
+    paper: PaperSize
+    lang: Language
+    quality: MeshQuality
+    refresh: bool
+    offline: bool
+
+
+def theme_pdf_path(slug: str, theme: Theme, lang: Language) -> Path:
+    """Return ``outputs/<slug>_<theme>.pdf`` (``_declividade.pdf``, ``_slope.pdf``...)."""
+    suffix = text(theme.file_suffix, "pt" if lang is Language.PT_BR else "en")
+    return OUTPUT_DIR / f"{slug}_{suffix}.pdf"
+
+
+def _theme_summary(report: ThemeReport, files: list[Path]) -> list[str]:
+    result, theme = report.result, report.theme
+    unit = result.unit
+    lines = [
+        f"unit       {unit.label} ({unit.kind}, code {unit.code})",
+        f"theme      {theme.key}: {theme.source.publisher}, {theme.source.dataset}, "
+        f"{theme.source.edition}",
+    ]
+    period = theme.describe_period(result.period)
+    if period is not None:
+        lines.append(f"period     {period}")
+    lines.append(
+        f"covered    {result.mapped_area_ha:,.1f} of {result.region_area_ha:,.1f} ha "
+        f"({result.mapped_share:.1%})"
+    )
+    if result.statistics:
+        main = result.statistics[0]
+        lines.append(
+            f"{main.variable:<10} mean {main.mean:,.2f} {main.unit}, median {main.median:,.2f}, "
+            f"p10-p90 {main.p10:,.2f}-{main.p90:,.2f}"
+        )
+    dominant = result.dominant()
+    if dominant is not None:
+        lines.append(f"dominant   {dominant.label} ({dominant.area_ha:,.1f} ha)")
+    lines += [
+        f"total      {item.name_en}: {item.value:,.0f} {item.unit_en}" for item in result.totals
+    ]
+    lines += [f"{path.suffix.lstrip('.'):<10} {path}" for path in files]
+    return lines
+
+
+def _run_theme(fetch: Callable[[ThemeService], AOI], request: ThemeRequest) -> None:
+    """Shared body of the ``report <theme>`` commands: fetch, measure, draw, export, print."""
+    theme = get_theme(request.theme)
+    policy = cache_policy(refresh=request.refresh, offline=request.offline)
+    if request.output is not None and request.output.suffix.lower() != ".pdf":
+        raise typer.BadParameter(
+            "the report is written as PDF: use a .pdf name", param_hint="--output"
+        )
+    today = date.today()
+    period: Period | None = None
+    if request.period is not None:
+        try:
+            period = theme.parse_period(request.period, today)
+        except ValueError as exc:
+            raise typer.BadParameter(str(exc), param_hint="--period") from None
+    settings = load_settings()
+    configure_logging(settings.log_level)
+    options = ThemeReportOptions(
+        period=period,
+        paper=request.paper,
+        basemap=request.basemap,
+        lang=request.lang,
+        author=settings.author,
+        organization=settings.organization,
+        tile_cache=settings.cache_dir / "tiles",
+        today=today,
+    )
+    with open_theme_service(settings, policy=policy, quality=request.quality) as service:
+        aoi = fetch(service)
+        try:
+            report = service.build(aoi, theme, options)
+        except ValueError as exc:  # e.g. no clear scene in the year of a monthly composite
+            raise typer.BadParameter(str(exc), param_hint="--period") from None
+    pdf = request.output or theme_pdf_path(aoi.unit.slug, theme, request.lang)
+    files = export_theme(report, pdf, png=request.png, json=request.json, csv=request.csv)
+    log.success(
+        "%s: %s report written (%d page(s), %d file(s))",
+        aoi.label,
+        theme.key,
+        len(report.pages),
+        len(files),
+    )
+    for line in _theme_summary(report, files):
+        typer.echo(line)
+
+
+def _theme_help(theme: Theme) -> str:
+    product = text(theme.product, "en")
+    source = f"{theme.source.publisher}, {theme.source.dataset}, {theme.source.edition}"
+    period = f" Period (--period): {theme.period_help}" if theme.period_help else ""
+    alias = THEME_ALIASES.get(theme.key)
+    named = f" (alias: {alias})" if alias else ""
+    return f"{product} from {source}: a map page and a summary page, JSON and CSV.{period}{named}"
+
+
+def _theme_app(key: str) -> typer.Typer:
+    """The ``report <key>`` group: municipality, state, region and legal-amazon."""
+    app_ = typer.Typer(help=_theme_help(THEMES[key]), no_args_is_help=True)
+
+    @app_.command("municipality")
+    def municipality(  # noqa: PLR0913, PLR0917 - one parameter per CLI option
+        query: Annotated[str, typer.Argument(help="Name ('Juiz de Fora') or 7-digit IBGE code.")],
+        uf: UfOption = None,
+        period: PeriodOption = None,
+        output: ThemePdfOption = None,
+        png: PagesPngOption = True,
+        json: ThemeJsonOption = True,
+        csv: ThemeCsvOption = True,
+        basemap: BasemapOption = Basemap.ESRI,
+        paper: PaperOption = PaperSize.A3,
+        lang: LangOption = Language.PT_BR,
+        quality: QualityOption = MeshQuality.MAXIMA,
+        refresh: RefreshOption = False,
+        offline: OfflineOption = False,
+    ) -> None:
+        """Report of a municipality by name or IBGE code (alias: municipio)."""
+        request = ThemeRequest(
+            key, period, output, png, json, csv, basemap, paper, lang, quality, refresh, offline
+        )
+        _run_theme(
+            lambda service: service.aois.boundary(service.aois.municipality(query, uf)), request
+        )
+
+    @app_.command("state")
+    def state(  # noqa: PLR0913, PLR0917 - one parameter per CLI option
+        query: Annotated[str, typer.Argument(help="Acronym (MG), IBGE code (31) or name.")],
+        period: PeriodOption = None,
+        output: ThemePdfOption = None,
+        png: PagesPngOption = True,
+        json: ThemeJsonOption = True,
+        csv: ThemeCsvOption = True,
+        basemap: BasemapOption = Basemap.ESRI,
+        paper: PaperOption = PaperSize.A3,
+        lang: LangOption = Language.PT_BR,
+        quality: QualityOption = MeshQuality.MAXIMA,
+        refresh: RefreshOption = False,
+        offline: OfflineOption = False,
+    ) -> None:
+        """Report of a state (alias: estado)."""
+        request = ThemeRequest(
+            key, period, output, png, json, csv, basemap, paper, lang, quality, refresh, offline
+        )
+        _run_theme(lambda service: service.aois.boundary(service.aois.state(query)), request)
+
+    @app_.command("region")
+    def region(  # noqa: PLR0913, PLR0917 - one parameter per CLI option
+        query: Annotated[
+            str, typer.Argument(help="Name (Sudeste), IBGE code (3) or acronym (SE).")
+        ],
+        period: PeriodOption = None,
+        output: ThemePdfOption = None,
+        png: PagesPngOption = True,
+        json: ThemeJsonOption = True,
+        csv: ThemeCsvOption = True,
+        basemap: BasemapOption = Basemap.ESRI,
+        paper: PaperOption = PaperSize.A3,
+        lang: LangOption = Language.PT_BR,
+        quality: QualityOption = MeshQuality.MAXIMA,
+        refresh: RefreshOption = False,
+        offline: OfflineOption = False,
+    ) -> None:
+        """Report of a macro-region (alias: regiao)."""
+        request = ThemeRequest(
+            key, period, output, png, json, csv, basemap, paper, lang, quality, refresh, offline
+        )
+        _run_theme(lambda service: service.aois.boundary(service.aois.region(query)), request)
+
+    @app_.command("legal-amazon")
+    def legal_amazon(  # noqa: PLR0913, PLR0917 - one parameter per CLI option
+        period: PeriodOption = None,
+        output: ThemePdfOption = None,
+        png: PagesPngOption = True,
+        json: ThemeJsonOption = True,
+        csv: ThemeCsvOption = True,
+        basemap: BasemapOption = Basemap.ESRI,
+        paper: PaperOption = PaperSize.A3,
+        lang: LangOption = Language.PT_BR,
+        quality: QualityOption = MeshQuality.MAXIMA,
+        refresh: RefreshOption = False,
+        offline: OfflineOption = False,
+    ) -> None:
+        """Report of the Legal Amazon, LC 124/2007 art. 2 (alias: amazonia-legal)."""
+        request = ThemeRequest(
+            key, period, output, png, json, csv, basemap, paper, lang, quality, refresh, offline
+        )
+        _run_theme(lambda service: service.aois.legal_amazon(), request)
+
+    app_.command("municipio", hidden=True)(municipality)
+    app_.command("estado", hidden=True)(state)
+    app_.command("regiao", hidden=True)(region)
+    app_.command("amazonia-legal", hidden=True)(legal_amazon)
+    return app_
+
+
+for _key, _theme in THEMES.items():
+    _group = _theme_app(_key)
+    _alias = THEME_ALIASES.get(_key)
+    _named = f" (alias: {_alias})" if _alias else ""
+    _short = f"{text(_theme.product, 'en')}, {_theme.source.publisher}{_named}."
+    report_app.add_typer(_group, name=_key, short_help=_short)
+    if _alias:
+        report_app.add_typer(_group, name=_alias, hidden=True)
 
 
 def run(argv: Sequence[str] | None = None) -> None:
