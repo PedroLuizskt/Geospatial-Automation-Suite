@@ -116,6 +116,53 @@ _LABELS: Final[dict[str, tuple[str, str]]] = {
         "Classes fora da legenda da {edition}: {classes}.",
         "Classes not in the {edition} legend: {classes}.",
     ),
+    # raster theme reports (slope, soil, climate, vegetation, forests)
+    "theme_summary": ("RESUMO", "SUMMARY"),
+    "period": ("Período", "Period"),
+    "mean_word": ("média", "mean"),
+    "median_range": ("Mediana (P10 a P90)", "Median (P10 to P90)"),
+    "min_max": ("Mínimo a máximo", "Minimum to maximum"),
+    "total": ("Total", "Total"),
+    "to": ("a", "to"),
+    "dominant_class": ("Classe predominante", "Dominant class"),
+    "analysis_scale": ("Escala de análise", "Analysis scale"),
+    "data_scenes": ("Cenas avaliadas", "Scenes surveyed"),
+    "share_of_mapped": (
+        "Participação de cada classe (% da área mapeada)",
+        "Share of each class (% of the mapped area)",
+    ),
+    "share_of_unit": (
+        "Participação de cada classe (% da unidade)",
+        "Share of each class (% of the unit)",
+    ),
+    "distribution": ("{name}: distribuição (% da área)", "{name}: distribution (% of the area)"),
+    "median_line": ("mediana", "median"),
+    "period_mean": ("média", "mean"),
+    "scene_availability": (
+        "Cenas Sentinel-2 sobre a unidade em {year}",
+        "Sentinel-2 scenes over the unit in {year}",
+    ),
+    "scenes_all": ("Todas as cenas", "All scenes"),
+    "scenes_clear": ("Menos de {cloud}% de nuvens", "Under {cloud}% clouds"),
+    "chosen_month": ("mês do mapa", "month mapped"),
+    "totals_chart": ("Totais ({unit})", "Totals ({unit})"),
+    "no_data": ("Sem dados na unidade", "No data in the unit"),
+    "note_theme_method": (
+        "Áreas e estatísticas calculadas no Google Earth Engine com a área real de cada "
+        "pixel (ee.Image.pixelArea), em pixels de {scale} m; quantis e extremos a partir do "
+        "histograma de área, em intervalos de {width}.",
+        "Areas and statistics computed in Google Earth Engine with the true area of each "
+        "pixel (ee.Image.pixelArea), on {scale} m pixels; quantiles and extremes from the "
+        "area histogram, in steps of {width}.",
+    ),
+    "note_gap": (
+        "Apenas {share} da unidade tem valor (litoral, fronteira, água ou sem observação).",
+        "Only {share} of the unit has a value (coast, border, water or no observation).",
+    ),
+    "note_open_top": (
+        "Parte da unidade passa de {value}: o máximo indicado é um piso.",
+        "Part of the unit exceeds {value}: the maximum shown is a floor.",
+    ),
 }
 
 _HEMISPHERES: Final[dict[Language, tuple[str, str, str, str]]] = {
