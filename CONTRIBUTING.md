@@ -39,7 +39,7 @@ The mypy hook of pre-commit checks a snapshot of the staged files (`scripts/prec
 | Tests | `pytest --cov` | All green, branch coverage of at least 95%; every docstring example runs |
 | Everything, as CI runs it | `nox` | Sessions `lint`, `typecheck` and `tests` |
 
-The default test suite never touches the network. Tests marked `integration` (external HTTP services) or `ee` (Google Earth Engine) run only with `pytest --run-integration` or `pytest --run-ee`. Earth Engine is replaced in tests by `geosuite.testing.FakeEarthEngineGateway`, which answers from tables given in advance and draws plausible map pixels.
+The default test suite never touches the network. Tests marked `integration` (external HTTP services) or `ee` (Google Earth Engine) run only with `pytest --run-integration` or `pytest --run-ee`; `pytest tests/earthengine --run-ee -v` measures every raster theme over a small sample on the real Earth Engine and is the first check after changing a dataset or recipe. Earth Engine is replaced in tests by `geosuite.testing.FakeEarthEngineGateway`, which answers from tables (land cover) or from surfaces of `(value, area)` patches (recipes) given in advance and draws plausible map pixels; `geosuite.testing.demo` holds a ready world for every theme of the catalog.
 
 `python scripts/check_endpoints.py` (or `nox -s endpoints`) smoke-checks the external services used by the data adapters. Add `--ee --ee-project <project>` to include the Earth Engine assets.
 
