@@ -9,21 +9,19 @@ a dataset by key; moving to a new collection is a new entry, not a code change.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Final, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from geosuite.domain.periods import decade_years, parse_year_spec
 from geosuite.domain.provenance import Provenance
 
 type LegendLanguage = Literal["pt", "en"]
 
 _FROZEN: Final = ConfigDict(frozen=True, extra="forbid")
 _HEX_COLOR: Final = r"^#[0-9a-fA-F]{6}$"
-_RANGE: Final = re.compile(r"^(\d{4})\s*-\s*(\d{4})(?:\s*:\s*(\d+))?$")
-DECADE: Final = 10
 
 
 class LegendClass(BaseModel):
@@ -174,54 +172,26 @@ class ClassificationDataset(BaseModel):
         Example:
             For 1985-2025: ``(1985, 1995, 2005, 2015, 2025)``.
         """
-        years = list(range(self.first_year, self.last_year + 1, DECADE))
-        if years[-1] != self.last_year:
-            years.append(self.last_year)
-        return tuple(years)
+        return decade_years(self.first_year, self.last_year)
 
     def parse_years(self, spec: str) -> tuple[int, ...]:
         """Read a list of years such as ``"1985,2000,2025"``, ``"2015-2025"`` or ``"1985-2025:5"``.
 
         ``all`` selects every year, ``default`` one per decade (see
         :meth:`default_years`) and ``last`` the latest. Items can be mixed
-        (``"1985,2010-2025:5"``); the result is sorted and without repeats.
+        (``"1985,2010-2025:5"``); the result is sorted and without repeats
+        (see :func:`geosuite.domain.periods.parse_year_spec`).
 
         Raises:
             ValueError: If an item cannot be read or falls outside the mapped years.
         """
-        years: set[int] = set()
-        for raw in spec.split(","):
-            item = raw.strip().lower()
-            if not item:
-                continue
-            if item == "all":
-                years.update(self.years)
-            elif item == "default":
-                years.update(self.default_years())
-            elif item == "last":
-                years.add(self.last_year)
-            elif item.isdigit():
-                years.add(int(item))
-            elif match := _RANGE.fullmatch(item):
-                start, end = int(match[1]), int(match[2])
-                step = int(match[3]) if match[3] else 1
-                if start > end or step < 1:
-                    raise ValueError(f"Invalid year range {raw.strip()!r}: use start-end[:step]")
-                years.update(range(start, end + 1, step))
-            else:
-                raise ValueError(
-                    f"Invalid year {raw.strip()!r}: use 2020, 2015-2025, 1985-2025:10, all, "
-                    "default or last"
-                )
-        if not years:
-            raise ValueError("No year given")
-        outside = sorted(year for year in years if year not in self.years)
-        if outside:
-            raise ValueError(
-                f"{self.publisher} {self.edition} maps {self.first_year}-{self.last_year}; "
-                f"not available: {', '.join(map(str, outside))}"
-            )
-        return tuple(sorted(years))
+        return parse_year_spec(
+            spec,
+            first=self.first_year,
+            last=self.last_year,
+            default=self.default_years(),
+            name=f"{self.publisher} {self.edition}",
+        )
 
     def provenance(self, accessed_at: datetime | None = None) -> Provenance:
         """Provenance of a read of this edition (now, unless ``accessed_at`` is given)."""
