@@ -33,7 +33,7 @@ Os scripts da v1 provaram a ideia, transformando dias de trabalho manual de SIG 
 | 4 | Layout cartográfico reutilizável | Concluída |
 | 5 | Gateway do Earth Engine e uso do solo do MapBiomas | Concluída |
 | 6 | Demais análises no Earth Engine | Concluída |
-| 7 | Análises vetoriais via WFS do IBGE e serviços da ANA | Planejada |
+| 7 | Análises vetoriais via WFS do IBGE e serviços da ANA | Concluída |
 | 8 | Dossiês de imóvel e municipal do CAR (SICAR) | Planejada |
 | 9 | Orquestração, dossiê integrado e CLI final | Planejada |
 | 10 | Site de documentação e release v2.0.0 | Planejada |
@@ -201,6 +201,69 @@ dominante = result.dominant()
 assert dominante is not None and dominante.label == "Undulating (8-20%)"
 declividade = result.statistic("slope")
 assert declividade is not None and 10 < declividade.median < 20  # ponderada pela área
+```
+
+## Temas vetoriais do IBGE e da ANA
+
+Cinco relatórios leem mapas vetoriais direto dos serviços oficiais de feições, sem arquivo baixado à mão, e desenham uma página de mapa e uma de resumo:
+
+```bash
+geosuite relatorio solos municipio "Juiz de Fora" --uf MG       # ordens de solo, BDiA/IBGE 1:250.000
+geosuite relatorio geomorfologia estado MG                      # unidades e modelados do relevo
+geosuite relatorio vegetacao municipio 3136702                  # tipos de vegetação e usos, 2017
+geosuite relatorio biomas estado MG                             # limites dos biomas 1:250.000
+geosuite relatorio hidrografia municipio "Juiz de Fora" --uf MG # BHO 2017 da ANA: rios e nascentes
+geosuite relatorio hidrografia estado MG --network 50k          # cursos com 50 km² ou mais
+```
+
+| Tema | Serviço e camada | Classes do mapa | Resumo |
+| --- | --- | --- | --- |
+| `solos` | WFS do IBGE `CREN:PD_ORDEM` (BDiA, 1:250.000) | ordem do SiBCS | participação e área das classes |
+| `geomorfologia` | WFS do IBGE `CREN:Geomorfologia_area_Brasil` | unidade geomorfológica | participação das unidades e dos modelados (`categoria`) |
+| `vegetacao` | WFS do IBGE `CREN:vegetacao_area_brasil` (2017) | classe dominante da legenda composta | participação das classes e da vegetação pretérita |
+| `biomas` | WFS do IBGE `CREN:lm_bioma_250` (lida inteira, uma vez) | bioma | participação das classes |
+| `hidrografia` | trechos do ArcGIS da ANA `BHO2017_5K` (cursos com área de drenagem de pelo menos 5 km²) ou `BHO2017_50K` (pelo menos 50 km²) | ordem de Strahler de cada trecho, nascentes | comprimento por ordem, rios mais extensos, densidades de drenagem e de nascentes |
+
+- **Serviços de feições, não arquivos.** `GetFeature` do WFS 2.0 com uma caixa em SIRGAS 2000 (`bbox=...,EPSG:4674`), só os atributos que o tema usa, paginado com `count`/`startIndex`; `query` do ArcGIS com um envelope, paginado com `resultOffset` enquanto o servidor indicar `exceededTransferLimit`. Cada página é conferida (um `ExceptionReport` OGC ou um `error` do ArcGIS respondidos com HTTP 200 são erro, nunca dado), guardada no cache compactada com gzip e não expira: uma edição publicada não muda, e `--refresh` a lê de novo.
+- **Recortes e medidas locais.** Polígonos inválidos são reparados e recortados pela unidade com as operações vetorizadas do shapely 2 (feições inteiramente dentro ficam inteiras). Áreas são planas em SIRGAS 2000 / Brazil Albers (EPSG:10857), a projeção das áreas oficiais do IBGE; comprimentos são geodésicos.
+- **Classes vindas dos dados.** Os nomes das classes são os que o IBGE publica (em português, também nos relatórios em inglês). As cores seguem a classe (ordens do SiBCS, formações vegetais, água em azul); o mapa desenha até 12 classes e agrupa as menores como outras classes, enquanto tabelas, CSV e GeoPackage mantêm todas.
+- **Drenagem.** A ANA serve duas redes derivadas da BHO multiescalas 2017: a 5k mantém os cursos d'água com área de drenagem de pelo menos 5 km², a 50k os de pelo menos 50 km², e as duas mantêm todos os trechos de domínio federal. Unidades de até 20.000 km² leem a rede 5k, as maiores a rede 50k, generalizada no servidor a cerca de 100 m (`--network` troca a escolha). O comprimento de um trecho dentro da unidade é o comprimento da ANA (`NUCOMPTREC`) vezes a fração da linha dentro dela; nascente é o início de um trecho em que nenhum outro deságua (`NUTRJUS`), contada quando fica dentro da unidade, ou seja, uma cabeceira da rede lida, não toda nascente do terreno. Sem os cursos menores, densidade de drenagem e nascentes ficam abaixo das de uma hidrografia 1:50.000 completa: servem para comparar unidades lidas com a mesma rede e não se classificam pelas faixas de Villela e Mattos (1975), feitas para redes completas. Juiz de Fora, por exemplo, tem 825 km de trechos 5k, 0,57 km/km² e 77 nascentes.
+- **Arquivos.** PDF (mapa e resumo), um PNG por página, o resultado em JSON, a área de cada classe (o comprimento de cada ordem) em CSV e os recortes na unidade em GeoPackage (`classes`, ou `stretches` e `springs`).
+- **Unidades.** Municípios e estados. O primeiro relatório de um estado baixa milhares de feições (centenas de megabytes para geomorfologia e vegetação de Minas Gerais), página por página; os seguintes leem o cache.
+- Nomes em inglês: `soils`, `geomorphology`, `vegetation`, `biomes` e `hydrography`, com `municipality|state`.
+
+**Diferenças frente à v1.** Vêm da troca de fonte e de escala, não do método:
+
+| Tema | v1 | v2 | Diferença esperada |
+| --- | --- | --- | --- |
+| Solos | `Solos_5000.shp`, 1:5.000.000, campo `DSC_COMPO1` | BDiA 1:250.000, ordem de solo | a principal: em 1:5.000.000 um município cai em uma ou duas unidades de mapeamento nomeadas por associações de solos; em 1:250.000 o menor polígono mapeável é cerca de 400 vezes menor em área, então a mesma unidade mostra mais ordens, surgem classes pequenas e as participações mudam |
+| Vegetação, geomorfologia | shapefiles do mesmo mapeamento 1:250.000, baixados à mão e editados (`*_corrigido`) | a edição de 2017 do WFS, sem edição | pequena, nas bordas dos polígonos corrigidos à mão |
+| Biomas | `Biomas_Brasil_IBGE.shp` | `lm_bioma_250` (1:250.000) | pequena, ao longo dos limites entre biomas |
+| Hidrografia | rios da BHO e os pontos `Início do Curso D´água` | trechos da BHO 2017 (5k ou 50k); nascentes pela topologia da rede | a v2 conta só as cabeceiras de cursos com área de drenagem de pelo menos 5 km² (50 km² em unidades grandes), então comprimentos, densidades e nascentes dependem desse limite e se comparam entre unidades lidas com a mesma rede |
+
+`tests/integration/test_vector_sources_live.py` lê cada camada numa caixa pequena de Juiz de Fora e mede os solos e a drenagem do município inteiro nos servidores reais (`pytest tests/integration/test_vector_sources_live.py --run-integration -v`). Sem rede, as mesmas análises rodam no mundo de demonstração de `geosuite.testing.vector_demo`:
+
+```python
+from shapely.geometry import box
+
+from geosuite.analyses.drainage import DrainageAnalysis
+from geosuite.analyses.vectors import VectorThemeAnalysis
+from geosuite.domain import AOI, UF, Municipality
+from geosuite.domain.vector_themes.drainage import HYDROGRAPHY
+from geosuite.domain.vector_themes.soils import SOILS
+from geosuite.testing.vector_demo import demo_features
+
+aoi = AOI(
+    unit=Municipality(geocode="3136702", name="Juiz de Fora", uf=UF.MG),
+    geometry=box(-43.60, -21.90, -43.20, -21.60),
+)
+servico = demo_features(aoi.geometry.bounds)  # FeatureClient nos servidores reais
+solos = VectorThemeAnalysis(servico, SOILS).run(aoi).result
+dominante = solos.dominant()
+assert dominante is not None and dominante.label == "Latossolo"
+assert abs(solos.mapped_share - 1) < 0.001  # áreas em Brazil Albers, recortadas pela unidade
+drenagem = DrainageAnalysis(servico, HYDROGRAPHY).run(aoi).result
+assert drenagem.network == "5k" and drenagem.springs == 6
 ```
 
 ## Modelo de domínio (prévia)

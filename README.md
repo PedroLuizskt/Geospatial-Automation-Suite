@@ -33,7 +33,7 @@ The v1 scripts proved the idea, turning days of manual GIS work into minutes, bu
 | 4 | Reusable cartographic layout | Done |
 | 5 | Earth Engine gateway and MapBiomas land cover | Done |
 | 6 | Remaining Earth Engine analyses | Done |
-| 7 | Vector analyses via IBGE WFS and ANA services | Planned |
+| 7 | Vector analyses via IBGE WFS and ANA services | Done |
 | 8 | CAR (SICAR) property and municipal dossiers | Planned |
 | 9 | Orchestration, integrated dossier and final CLI | Planned |
 | 10 | Documentation site and v2.0.0 release | Planned |
@@ -201,6 +201,69 @@ dominant = result.dominant()
 assert dominant is not None and dominant.label == "Undulating (8-20%)"
 slope = result.statistic("slope")
 assert slope is not None and 10 < slope.median < 20  # area-weighted, from the histogram
+```
+
+## Vector themes from IBGE and ANA
+
+Five reports read vector maps straight from the official feature services, with no file to download by hand, and draw a map page and a summary page:
+
+```bash
+geosuite report soils municipality "Juiz de Fora" --uf MG       # soil orders, IBGE BDiA 1:250,000
+geosuite report geomorphology state MG                          # relief units and landforms
+geosuite report vegetation municipality 3136702 --lang en       # vegetation types and land uses, 2017
+geosuite report biomes state MG                                 # biome limits 1:250,000
+geosuite report hydrography municipality "Juiz de Fora" --uf MG # ANA BHO 2017: rivers and springs
+geosuite report hydrography state MG --network 50k              # courses draining 50 km² or more
+```
+
+| Theme | Service and layer | Map classes | Summary |
+| --- | --- | --- | --- |
+| `soils` | IBGE WFS `CREN:PD_ORDEM` (BDiA, 1:250,000) | SiBCS soil order | class shares and areas |
+| `geomorphology` | IBGE WFS `CREN:Geomorfologia_area_Brasil` | geomorphological unit | shares of units and of landforms (`categoria`) |
+| `vegetation` | IBGE WFS `CREN:vegetacao_area_brasil` (2017) | dominant class of the composite legend | shares of classes and of the original vegetation |
+| `biomes` | IBGE WFS `CREN:lm_bioma_250` (read whole, once) | biome | class shares |
+| `hydrography` | ANA ArcGIS `BHO2017_5K` (courses draining at least 5 km²) or `BHO2017_50K` (at least 50 km²) stretches | Strahler order of each stretch, springs | length by order, longest rivers, length and spring densities |
+
+- **Feature services, not files.** WFS 2.0 `GetFeature` with a box in SIRGAS 2000 (`bbox=...,EPSG:4674`), only the attributes the theme needs, paged with `count`/`startIndex`; ArcGIS `query` with an envelope, paged with `resultOffset` while the server reports `exceededTransferLimit`. Every page is checked (an OGC `ExceptionReport` or an ArcGIS `error` answered with HTTP 200 is an error, never data), cached gzip-compressed and never expires: a published edition does not change, and `--refresh` reads it again.
+- **Cut and measured locally.** Polygons are repaired when invalid and cut by the unit with the vectorized operations of shapely 2 (features strictly inside are kept whole). Areas are planar in SIRGAS 2000 / Brazil Albers (EPSG:10857), the projection of the IBGE official areas; lengths are geodesic.
+- **Classes from the data.** Class names are those IBGE publishes (in Portuguese, also in English reports). Colors follow the class (SiBCS orders, vegetation formations, water in blue); the map draws up to 12 classes and groups the smaller ones as other classes, while the tables, CSV and GeoPackage keep every class.
+- **Drainage.** The ANA serves two networks derived from the multiscale BHO 2017: 5k keeps the watercourses draining at least 5 km², 50k those draining at least 50 km², and both keep every federal stretch. Units up to 20,000 km² read the 5k network, larger ones the 50k network, generalized on the server to about 100 m (`--network` overrides the choice). The length of a stretch inside the unit is its ANA length (`NUCOMPTREC`) times the share of its line inside; a spring is the upstream end of a stretch no other stretch flows into (`NUTRJUS`), counted when it lies inside the unit, so it is a head of the network read, not every spring on the ground. Without the smaller streams, drainage density and springs stay below those of a full 1:50,000 hydrography: they compare units read with the same network and are not classified by the Villela and Mattos (1975) ranges, made for complete networks. Juiz de Fora, for instance, has 825 km of 5k stretches, 0.57 km/km² and 77 springs.
+- **Files.** PDF (map and summary), one PNG per page, the result as JSON, the area of each class (the length of each order) as CSV, and the pieces cut to the unit as a GeoPackage (`classes`, or `stretches` and `springs`).
+- **Units.** Municipalities and states. The first report of a state downloads thousands of features (hundreds of megabytes for geomorphology and vegetation of Minas Gerais), page by page; later ones read the cache.
+- Portuguese aliases: `solos`, `geomorfologia`, `vegetacao`, `biomas` and `hidrografia`, with `municipio|estado`.
+
+**Differences from v1.** They come from the change of source and scale, not from the method:
+
+| Theme | v1 | v2 | Expected difference |
+| --- | --- | --- | --- |
+| Soils | `Solos_5000.shp`, 1:5,000,000, field `DSC_COMPO1` | BDiA 1:250,000, soil order | the main one: at 1:5,000,000 a municipality falls in one or two map units named by soil associations; at 1:250,000 the smallest mappable polygon is about 400 times smaller in area, so the same unit shows more orders, small ones appear and the shares change |
+| Vegetation, geomorphology | shapefiles of the same 1:250,000 mapping, downloaded by hand and edited (`*_corrigido`) | the 2017 edition from the WFS, unedited | small, at the edges of polygons that were corrected by hand |
+| Biomes | `Biomas_Brasil_IBGE.shp` | `lm_bioma_250` (1:250,000) | small, along biome limits |
+| Hydrography | BHO rivers and the `Início do Curso D´água` drainage points | BHO 2017 stretches (5k or 50k); springs from the network topology | v2 counts only the heads of watercourses draining at least 5 km² (50 km² in large units), so lengths, densities and springs depend on that threshold and compare between units read with the same network |
+
+`tests/integration/test_vector_sources_live.py` reads every layer over a small box of Juiz de Fora and measures the soils and the drainage of the whole municipality on the real servers (`pytest tests/integration/test_vector_sources_live.py --run-integration -v`). Offline, the same analyses run on the demo world of `geosuite.testing.vector_demo`:
+
+```python
+from shapely.geometry import box
+
+from geosuite.analyses.drainage import DrainageAnalysis
+from geosuite.analyses.vectors import VectorThemeAnalysis
+from geosuite.domain import AOI, UF, Municipality
+from geosuite.domain.vector_themes.drainage import HYDROGRAPHY
+from geosuite.domain.vector_themes.soils import SOILS
+from geosuite.testing.vector_demo import demo_features
+
+aoi = AOI(
+    unit=Municipality(geocode="3136702", name="Juiz de Fora", uf=UF.MG),
+    geometry=box(-43.60, -21.90, -43.20, -21.60),
+)
+service = demo_features(aoi.geometry.bounds)  # FeatureClient on the real servers
+soils = VectorThemeAnalysis(service, SOILS).run(aoi).result
+dominant = soils.dominant()
+assert dominant is not None and dominant.label == "Latossolo"
+assert abs(soils.mapped_share - 1) < 0.001  # areas in Brazil Albers, clipped to the unit
+drainage = DrainageAnalysis(service, HYDROGRAPHY).run(aoi).result
+assert drainage.network == "5k" and drainage.springs == 6
 ```
 
 ## Domain model (preview)
