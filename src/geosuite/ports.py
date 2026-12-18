@@ -14,6 +14,10 @@ the other themes describe the image they need as a recipe
 (:mod:`geosuite.domain.layers`) and ask for areas per value, sums per band,
 pixels for a map or the satellite scenes of each month. Every answer is plain
 Python and NumPy.
+
+:class:`FeatureService` is how vector themes read web feature services (the
+IBGE GeoServer, the ANA ArcGIS servers): the features of a layer around a
+region.
 """
 
 from __future__ import annotations
@@ -33,6 +37,7 @@ from numpy.typing import NDArray
 from geosuite.core.geometry import Polygonal
 from geosuite.core.raster import PixelGrid
 from geosuite.domain.aoi import AOI
+from geosuite.domain.features import Feature, FeatureLayer
 from geosuite.domain.gazetteer import Gazetteer
 from geosuite.domain.layers import Layer
 from geosuite.domain.statistics import BandIntegral, SceneCount
@@ -265,5 +270,28 @@ class EarthEngineGateway(Protocol):
 
         Returns:
             Twelve counts, January first.
+        """
+        ...
+
+
+class FeatureService(Protocol):
+    """Features of web feature service layers (WFS 2.0, ArcGIS REST).
+
+    Geometries are SIRGAS 2000 longitude/latitude, as the services send them,
+    and are not clipped: analyses cut them to the unit.
+    """
+
+    def features(
+        self, layer: FeatureLayer, region: Polygonal, *, label: str = ""
+    ) -> tuple[Feature, ...]:
+        """Features of ``layer`` that meet the bounding box of ``region``.
+
+        A :attr:`~geosuite.domain.features.FeatureLayer.whole` layer returns
+        every feature, whatever the region.
+
+        Args:
+            layer: The layer and how it is paged.
+            region: Area of interest, longitude/latitude.
+            label: What the region is, for log lines.
         """
         ...
