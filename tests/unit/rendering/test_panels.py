@@ -125,6 +125,20 @@ def test_legend_draws_every_symbol_and_the_note(page: tuple[Figure, Axes]) -> No
     assert panel.required_height(4.0, IEF_TR, 1.0) < BOX.height_pt
 
 
+def test_legend_draws_rivers_by_width_and_points(page: tuple[Figure, Axes]) -> None:
+    figure, ax = page
+    items = (
+        LegendItem("Ordem 1", Symbol.LINE, edgecolor="#9ecae1", linewidth=0.5),
+        LegendItem("Ordem 4", Symbol.LINE, edgecolor="#2171b5", linewidth=1.1),
+        LegendItem("Nascente", Symbol.POINT, facecolor="#41b6c4", edgecolor="#08306b"),
+    )
+    LegendPanel("REDE", items).draw(figure, ax, BOX, IEF_TR, 1.0)
+    widths = [line.get_linewidth() for line in ax.lines if isinstance(line, Line2D)]
+    assert widths[1:3] == [0.5, 1.1]
+    (marker,) = [line for line in ax.lines if line.get_marker() == "o"]
+    assert marker.get_markerfacecolor() == "#41b6c4"
+
+
 def test_legend_without_note(page: tuple[Figure, Axes]) -> None:
     figure, ax = page
     LegendPanel("LEGEND", (LegendItem("Area", Symbol.FILL),)).draw(figure, ax, BOX, IEF_TR, 1.0)

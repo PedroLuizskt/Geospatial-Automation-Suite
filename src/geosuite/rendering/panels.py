@@ -325,16 +325,22 @@ class Symbol(StrEnum):
     """A thin solid line (context boundaries)."""
     DOTTED = "dotted"
     """The dotted graticule line."""
+    POINT = "point"
+    """A filled circle (springs and other point features)."""
 
 
 @dataclass(frozen=True, slots=True)
 class LegendItem:
-    """One legend entry: a symbol and its label."""
+    """One legend entry: a symbol and its label.
+
+    ``linewidth`` is the width of a :attr:`Symbol.LINE` (rivers by order), in points.
+    """
 
     label: str
     symbol: Symbol
     facecolor: str = "none"
     edgecolor: str = "#000000"
+    linewidth: float = 1.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -405,7 +411,23 @@ class LegendPanel(_TextPanel):
             case Symbol.LINE:
                 writer.rectangle(x, y, (width, height), facecolor=style.map_background)
                 writer.line(
-                    (x + 2, middle), (x + width - 2, middle), color=item.edgecolor, linewidth=1.0
+                    (x + 2, middle),
+                    (x + width - 2, middle),
+                    color=item.edgecolor,
+                    linewidth=item.linewidth,
+                )
+            case Symbol.POINT:
+                writer.rectangle(x, y, (width, height), facecolor=style.map_background)
+                center = (x + width / 2, middle)
+                writer.line(
+                    center,
+                    center,
+                    linewidth=0,
+                    marker="o",
+                    markersize=4.5,
+                    markerfacecolor=item.facecolor,
+                    markeredgecolor=item.edgecolor,
+                    markeredgewidth=0.6,
                 )
             case _:  # Symbol.DOTTED
                 writer.rectangle(x, y, (width, height), facecolor=style.map_background)

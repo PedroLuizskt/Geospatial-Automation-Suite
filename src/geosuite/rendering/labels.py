@@ -163,6 +163,58 @@ _LABELS: Final[dict[str, tuple[str, str]]] = {
         "Parte da unidade passa de {value}: o máximo indicado é um piso.",
         "Part of the unit exceeds {value}: the maximum shown is a floor.",
     ),
+    # vector theme reports (soils, geomorphology, vegetation, biomes, hydrography)
+    "mapping_scale": ("Escala do mapeamento", "Mapping scale"),
+    "features_read": ("Feições lidas", "Features read"),
+    "classes_found": ("Classes na unidade", "Classes in the unit"),
+    "share_of_mapped_short": ("% da área mapeada", "% of the mapped area"),
+    "note_vector_method": (
+        "Polígonos lidos do serviço WFS do IBGE e recortados pela unidade; áreas em SIRGAS "
+        "2000 / Brazil Albers (EPSG:10857), a projeção das áreas oficiais do IBGE.",
+        "Polygons read from the IBGE WFS service and cut to the unit; areas in SIRGAS 2000 "
+        "/ Brazil Albers (EPSG:10857), the projection of the IBGE official areas.",
+    ),
+    "note_vector_gap": (
+        "Apenas {share} da unidade tem classe: os limites do mapeamento diferem da malha "
+        "municipal do IBGE.",
+        "Only {share} of the unit has a class: the limits of the mapping differ from the "
+        "IBGE mesh.",
+    ),
+    "note_other_classes": (
+        "{count} classes menores ({share} da área mapeada) aparecem no mapa como outras classes.",
+        "{count} smaller classes ({share} of the mapped area) appear on the map as other classes.",
+    ),
+    "note_class_names": (
+        "Nomes das classes como o IBGE os publica.",
+        "Class names as IBGE publishes them, in Portuguese.",
+    ),
+    "drainage_heading": (
+        "REDE DE DRENAGEM (ORDEM DE STRAHLER)",
+        "DRAINAGE NETWORK (STRAHLER ORDER)",
+    ),
+    "strahler_order": ("Ordem {order}", "Order {order}"),
+    "strahler_order_up": ("Ordem {order} ou maior", "Order {order} or higher"),
+    "strahler_unknown": ("Sem ordem", "No order"),
+    "spring": ("Nascente", "Spring"),
+    "network": ("Rede", "Network"),
+    "network_length": ("Comprimento da rede", "Network length"),
+    "drainage_density": ("Densidade de drenagem", "Drainage density"),
+    "springs": ("Nascentes", "Springs"),
+    "spring_density": ("Densidade de nascentes", "Spring density"),
+    "stretches": ("Trechos", "Stretches"),
+    "max_order": ("Maior ordem de Strahler", "Highest Strahler order"),
+    "domain_length": ("Domínio {domain}", "{domain} domain"),
+    "length_by_order": ("Comprimento por ordem de Strahler (km)", "Length by Strahler order (km)"),
+    "longest_rivers": ("Rios mais extensos na unidade (km)", "Longest rivers in the unit (km)"),
+    "rivers_heading": ("RIOS PRINCIPAIS (km)", "MAIN RIVERS (km)"),
+    "note_drainage_unit": (
+        "Rede {network} escolhida pela área da unidade (5k até {limit} km², 50k acima).",
+        "{network} network chosen by the area of the unit (5k up to {limit} km², 50k above).",
+    ),
+    "note_drainage_forced": (
+        "Rede {network} pedida com --network.",
+        "{network} network asked with --network.",
+    ),
 }
 
 _HEMISPHERES: Final[dict[Language, tuple[str, str, str, str]]] = {
