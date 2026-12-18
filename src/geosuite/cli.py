@@ -14,7 +14,9 @@ Commands:
             Engine, and ``report slope``, ``soil-texture``, ``soil-carbon``,
             ``precipitation``, ``surface-temperature``, ``ndvi``, ``evi``,
             ``forest-type`` and ``tree-proximate-people`` the raster theme
-            reports (``geosuite report slope --help``).
+            reports (``geosuite report slope --help``); ``report soils``,
+            ``geomorphology``, ``vegetation``, ``biomes`` and ``hydrography``
+            the vector theme reports from the IBGE and ANA feature services.
 
 Data (summaries) goes to stdout and log lines ([INFO], [OK], [AVISO], [ERRO])
 to stderr, so ``geosuite aoi ... > summary.txt`` keeps only the data.
@@ -39,10 +41,18 @@ from geosuite.adapters.ibge.malhas import MeshQuality
 from geosuite.config import load_settings
 from geosuite.core.crs import crs_label
 from geosuite.domain.aoi import AOI
-from geosuite.domain.catalog import THEMES, get_theme, land_cover_dataset
+from geosuite.domain.catalog import (
+    THEMES,
+    VECTOR_THEMES,
+    get_theme,
+    get_vector_theme,
+    land_cover_dataset,
+)
 from geosuite.domain.mapbiomas import NATIVE_VEGETATION_GROUPS
 from geosuite.domain.periods import Period
 from geosuite.domain.themes.base import Theme, text
+from geosuite.domain.vector_themes.base import VectorTheme
+from geosuite.domain.vector_themes.drainage import DrainageNetwork, DrainageTheme
 from geosuite.exceptions import ExportError, GeoSuiteError
 from geosuite.log import configure_logging, get_logger
 from geosuite.ports import CachePolicy
@@ -71,6 +81,14 @@ from geosuite.workflows.themes import (
     ThemeService,
     export_theme,
     open_theme_service,
+)
+from geosuite.workflows.vectors import (
+    DrainageReport,
+    VectorReport,
+    VectorReportOptions,
+    VectorThemeService,
+    export_vector_report,
+    open_vector_service,
 )
 
 log = get_logger(__name__)
@@ -1068,6 +1086,320 @@ for _key, _theme in THEMES.items():
     report_app.add_typer(_group, name=_key, short_help=_short)
     if _alias:
         report_app.add_typer(_group, name=_alias, hidden=True)
+
+
+# ---------------------------------------------------------------------------
+# geosuite report <vector theme>: soils, relief, vegetation, biomes, drainage
+# ---------------------------------------------------------------------------
+
+VectorPdfOption = Annotated[
+    Path | None,
+    typer.Option(
+        "--output",
+        "-o",
+        help=(
+            "PDF to write; PNG, JSON, CSV and GeoPackage beside it "
+            "(default: outputs/<unit>_<theme>.pdf)."
+        ),
+        dir_okay=False,
+    ),
+]
+VectorJsonOption = Annotated[
+    bool, typer.Option("--json/--no-json", help="Also write the measurements as JSON.")
+]
+VectorCsvOption = Annotated[
+    bool,
+    typer.Option(
+        "--csv/--no-csv", help="Also write the area of each class (length per order) as CSV."
+    ),
+]
+GpkgOption = Annotated[
+    bool,
+    typer.Option(
+        "--gpkg/--no-gpkg", help="Also write the features cut to the unit as a GeoPackage."
+    ),
+]
+NetworkOption = Annotated[
+    DrainageNetwork | None,
+    typer.Option(
+        "--network",
+        help=(
+            "BHO network to read: 5k (courses draining 5 km2 or more) or 50k "
+            "(50 km2 or more). Default: 5k up to 20,000 km2, 50k above."
+        ),
+    ),
+]
+VECTOR_ALIASES: dict[str, str] = {
+    "soils": "solos",
+    "geomorphology": "geomorfologia",
+    "vegetation": "vegetacao",
+    "biomes": "biomas",
+    "hydrography": "hidrografia",
+}
+"""Portuguese names of the vector theme commands (hidden aliases); every theme has one."""
+
+
+class VectorRequest(NamedTuple):
+    """Options shared by the ``report <vector theme>`` commands."""
+
+    theme: str
+    output: Path | None
+    png: bool
+    json: bool
+    csv: bool
+    gpkg: bool
+    basemap: Basemap
+    paper: PaperSize
+    lang: Language
+    quality: MeshQuality
+    refresh: bool
+    offline: bool
+    network: DrainageNetwork | None = None
+
+
+def vector_pdf_path(slug: str, theme: VectorTheme | DrainageTheme, lang: Language) -> Path:
+    """Return ``outputs/<slug>_<theme>.pdf`` (``_solos.pdf``, ``_soils.pdf``...)."""
+    suffix = text(theme.file_suffix, "pt" if lang is Language.PT_BR else "en")
+    return OUTPUT_DIR / f"{slug}_{suffix}.pdf"
+
+
+def _vector_summary(report: VectorReport | DrainageReport, files: list[Path]) -> list[str]:
+    unit = report.result.unit
+    lines = [f"unit       {unit.label} ({unit.kind}, code {unit.code})"]
+    if isinstance(report, DrainageReport):
+        drainage = report.result
+        source = report.theme.source(DrainageNetwork(drainage.network))
+        chosen = "chosen by area" if report.options.network is None else "asked with --network"
+        lines += [
+            f"theme      {report.theme.key}: {source.publisher}, {source.dataset}, "
+            f"{source.edition}",
+            f"network    {drainage.network} ({chosen})",
+            f"length     {drainage.length_km:,.1f} km, "
+            f"density {drainage.density_km_per_km2:,.2f} km/km2",
+            f"springs    {drainage.springs:,} ({drainage.springs_per_km2:,.3f} per km2)",
+            f"stretches  {drainage.stretches:,}, highest Strahler order {drainage.max_order}",
+        ]
+        if drainage.rivers:
+            river = drainage.rivers[0]
+            lines.append(f"river      {river.name} ({river.length_km:,.1f} km)")
+    else:
+        result, theme = report.result, report.theme
+        lines += [
+            f"theme      {theme.key}: {theme.source.publisher}, {theme.source.dataset}, "
+            f"{theme.source.edition}",
+            f"covered    {result.mapped_area_ha:,.1f} of {result.region_area_ha:,.1f} ha "
+            f"({result.mapped_share:.1%})",
+            f"classes    {len(result.classes.rows)} ({result.features_read:,} feature(s) read)",
+        ]
+        dominant = result.dominant()
+        if dominant is not None:
+            lines.append(f"dominant   {dominant.label} ({dominant.area_ha:,.1f} ha)")
+    lines += [f"{path.suffix.lstrip('.'):<10} {path}" for path in files]
+    return lines
+
+
+def _run_vector(fetch: Callable[[VectorThemeService], AOI], request: VectorRequest) -> None:
+    """Shared body of the vector theme commands: fetch, read, measure, draw, export, print."""
+    theme = get_vector_theme(request.theme)
+    policy = cache_policy(refresh=request.refresh, offline=request.offline)
+    if request.output is not None and request.output.suffix.lower() != ".pdf":
+        raise typer.BadParameter(
+            "the report is written as PDF: use a .pdf name", param_hint="--output"
+        )
+    settings = load_settings()
+    configure_logging(settings.log_level)
+    options = VectorReportOptions(
+        paper=request.paper,
+        basemap=request.basemap,
+        lang=request.lang,
+        author=settings.author,
+        organization=settings.organization,
+        tile_cache=settings.cache_dir / "tiles",
+        today=date.today(),
+        network=request.network,
+    )
+    with open_vector_service(settings, policy=policy, quality=request.quality) as service:
+        aoi = fetch(service)
+        report: VectorReport | DrainageReport = (
+            service.build_drainage(aoi, theme, options)
+            if isinstance(theme, DrainageTheme)
+            else service.build(aoi, theme, options)
+        )
+    pdf = request.output or vector_pdf_path(aoi.unit.slug, theme, request.lang)
+    files = export_vector_report(
+        report, pdf, png=request.png, json=request.json, csv=request.csv, gpkg=request.gpkg
+    )
+    log.success(
+        "%s: %s report written (%d page(s), %d file(s))",
+        aoi.label,
+        theme.key,
+        len(report.pages),
+        len(files),
+    )
+    for line in _vector_summary(report, files):
+        typer.echo(line)
+
+
+def _vector_help(theme: VectorTheme | DrainageTheme) -> str:
+    product = text(theme.product, "en")
+    if isinstance(theme, DrainageTheme):
+        source = theme.source(DrainageNetwork.FINE)
+        origin = f"{source.publisher}, {source.dataset} (5k or 50k)"
+        extras = "CSV of length per Strahler order and a GeoPackage of stretches and springs"
+    else:
+        origin = f"{theme.source.publisher}, {theme.source.dataset}, {theme.source.edition}"
+        extras = "CSV of area per class and a GeoPackage of the classes cut to the unit"
+    alias = VECTOR_ALIASES[theme.key]
+    return (
+        f"{product} from {origin}: a map page and a summary page, JSON, {extras} (alias: {alias})."
+    )
+
+
+def _vector_app(key: str) -> typer.Typer:
+    """The ``report <key>`` group of a polygon theme: municipality and state."""
+    app_ = typer.Typer(help=_vector_help(VECTOR_THEMES[key]), no_args_is_help=True)
+
+    @app_.command("municipality")
+    def municipality(  # noqa: PLR0913, PLR0917 - one parameter per CLI option
+        query: Annotated[str, typer.Argument(help="Name ('Juiz de Fora') or 7-digit IBGE code.")],
+        uf: UfOption = None,
+        output: VectorPdfOption = None,
+        png: PagesPngOption = True,
+        json: VectorJsonOption = True,
+        csv: VectorCsvOption = True,
+        gpkg: GpkgOption = True,
+        basemap: BasemapOption = Basemap.ESRI,
+        paper: PaperOption = PaperSize.A3,
+        lang: LangOption = Language.PT_BR,
+        quality: QualityOption = MeshQuality.MAXIMA,
+        refresh: RefreshOption = False,
+        offline: OfflineOption = False,
+    ) -> None:
+        """Report of a municipality by name or IBGE code (alias: municipio)."""
+        request = VectorRequest(
+            key, output, png, json, csv, gpkg, basemap, paper, lang, quality, refresh, offline
+        )
+        _run_vector(
+            lambda service: service.aois.boundary(service.aois.municipality(query, uf)), request
+        )
+
+    @app_.command("state")
+    def state(  # noqa: PLR0913, PLR0917 - one parameter per CLI option
+        query: Annotated[str, typer.Argument(help="Acronym (MG), IBGE code (31) or name.")],
+        output: VectorPdfOption = None,
+        png: PagesPngOption = True,
+        json: VectorJsonOption = True,
+        csv: VectorCsvOption = True,
+        gpkg: GpkgOption = True,
+        basemap: BasemapOption = Basemap.ESRI,
+        paper: PaperOption = PaperSize.A3,
+        lang: LangOption = Language.PT_BR,
+        quality: QualityOption = MeshQuality.MAXIMA,
+        refresh: RefreshOption = False,
+        offline: OfflineOption = False,
+    ) -> None:
+        """Report of a state; the first run downloads thousands of features (alias: estado)."""
+        request = VectorRequest(
+            key, output, png, json, csv, gpkg, basemap, paper, lang, quality, refresh, offline
+        )
+        _run_vector(lambda service: service.aois.boundary(service.aois.state(query)), request)
+
+    app_.command("municipio", hidden=True)(municipality)
+    app_.command("estado", hidden=True)(state)
+    return app_
+
+
+def _hydrography_app(key: str) -> typer.Typer:
+    """The ``report <key>`` group of the drainage network: municipality and state."""
+    app_ = typer.Typer(help=_vector_help(VECTOR_THEMES[key]), no_args_is_help=True)
+
+    @app_.command("municipality")
+    def municipality(  # noqa: PLR0913, PLR0917 - one parameter per CLI option
+        query: Annotated[str, typer.Argument(help="Name ('Juiz de Fora') or 7-digit IBGE code.")],
+        uf: UfOption = None,
+        network: NetworkOption = None,
+        output: VectorPdfOption = None,
+        png: PagesPngOption = True,
+        json: VectorJsonOption = True,
+        csv: VectorCsvOption = True,
+        gpkg: GpkgOption = True,
+        basemap: BasemapOption = Basemap.ESRI,
+        paper: PaperOption = PaperSize.A3,
+        lang: LangOption = Language.PT_BR,
+        quality: QualityOption = MeshQuality.MAXIMA,
+        refresh: RefreshOption = False,
+        offline: OfflineOption = False,
+    ) -> None:
+        """Report of a municipality by name or IBGE code (alias: municipio)."""
+        request = VectorRequest(
+            key,
+            output,
+            png,
+            json,
+            csv,
+            gpkg,
+            basemap,
+            paper,
+            lang,
+            quality,
+            refresh,
+            offline,
+            network,
+        )
+        _run_vector(
+            lambda service: service.aois.boundary(service.aois.municipality(query, uf)), request
+        )
+
+    @app_.command("state")
+    def state(  # noqa: PLR0913, PLR0917 - one parameter per CLI option
+        query: Annotated[str, typer.Argument(help="Acronym (MG), IBGE code (31) or name.")],
+        network: NetworkOption = None,
+        output: VectorPdfOption = None,
+        png: PagesPngOption = True,
+        json: VectorJsonOption = True,
+        csv: VectorCsvOption = True,
+        gpkg: GpkgOption = True,
+        basemap: BasemapOption = Basemap.ESRI,
+        paper: PaperOption = PaperSize.A3,
+        lang: LangOption = Language.PT_BR,
+        quality: QualityOption = MeshQuality.MAXIMA,
+        refresh: RefreshOption = False,
+        offline: OfflineOption = False,
+    ) -> None:
+        """Report of a state; the first run downloads thousands of stretches (alias: estado)."""
+        request = VectorRequest(
+            key,
+            output,
+            png,
+            json,
+            csv,
+            gpkg,
+            basemap,
+            paper,
+            lang,
+            quality,
+            refresh,
+            offline,
+            network,
+        )
+        _run_vector(lambda service: service.aois.boundary(service.aois.state(query)), request)
+
+    app_.command("municipio", hidden=True)(municipality)
+    app_.command("estado", hidden=True)(state)
+    return app_
+
+
+for _key, _vector in VECTOR_THEMES.items():
+    _group = _hydrography_app(_key) if isinstance(_vector, DrainageTheme) else _vector_app(_key)
+    _alias = VECTOR_ALIASES[_key]
+    _publisher = (
+        _vector.source(DrainageNetwork.FINE).publisher
+        if isinstance(_vector, DrainageTheme)
+        else _vector.source.publisher
+    )
+    _short = f"{text(_vector.product, 'en')}, {_publisher} (alias: {_alias})."
+    report_app.add_typer(_group, name=_key, short_help=_short)
+    report_app.add_typer(_group, name=_alias, hidden=True)
 
 
 def run(argv: Sequence[str] | None = None) -> None:
