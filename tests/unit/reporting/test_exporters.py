@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import geopandas as gpd
+import pyogrio
 import pytest
 import shapely
 from shapely.geometry import box
@@ -15,9 +16,11 @@ from geosuite.domain.territory import UF, CustomArea, MacroRegion, Municipality,
 from geosuite.exceptions import ExportError
 from geosuite.reporting.exporters import (
     VECTOR_DRIVERS,
+    FeatureTable,
     aoi_attributes,
     vector_driver,
     write_aois,
+    write_feature_tables,
 )
 
 PROVENANCE = Provenance(
@@ -149,3 +152,44 @@ def test_write_failures_become_export_errors(juiz_de_fora: AOI, tmp_path: Path) 
     blocker.write_text("x", encoding="utf-8")
     with pytest.raises(ExportError, match="Could not write"):
         write_aois([juiz_de_fora], blocker / "jf.gpkg")
+
+
+# --- layers of a vector theme report ------------------------------------------------------
+
+
+def classes_table() -> FeatureTable:
+    return FeatureTable(
+        name="classes",
+        rows=(
+            {"class_id": 1, "class_name": "Latossolo"},
+            {"class_id": 2, "class_name": "Argissolo"},
+        ),
+        geometries=(box(-43.6, -21.9, -43.4, -21.7), shapely.MultiPolygon([box(0, 0, 1, 1)])),
+    )
+
+
+def test_feature_tables_become_layers_of_one_geopackage(tmp_path: Path) -> None:
+    springs = FeatureTable("springs", ({"spring": 1},), (shapely.Point(-43.5, -21.8),))
+    empty = FeatureTable("stretches", (), ())
+    path = write_feature_tables(
+        [classes_table(), empty, springs], tmp_path / "out" / "jf.gpkg", "EPSG:4674"
+    )
+    assert {name for name, _ in pyogrio.list_layers(path)} == {"classes", "springs"}
+    frame = gpd.read_file(path, layer="classes")
+    assert list(frame["class_name"]) == ["Latossolo", "Argissolo"]
+    assert frame.crs.to_epsg() == 4674
+    again = write_feature_tables([springs], path, "EPSG:4674")
+    assert [name for name, _ in pyogrio.list_layers(again)] == ["springs"]
+
+
+def test_feature_tables_are_checked(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="'classes' has 1 row\\(s\\) and 0 geometries"):
+        FeatureTable("classes", ({"class_id": 1},), ())
+    with pytest.raises(ExportError, match=r"go to a \.gpkg file"):
+        write_feature_tables([classes_table()], tmp_path / "jf.shp", "EPSG:4674")
+    with pytest.raises(ExportError, match="every layer is empty"):
+        write_feature_tables([FeatureTable("classes", (), ())], tmp_path / "jf.gpkg", "EPSG:4674")
+    blocker = tmp_path / "not-a-folder"
+    blocker.write_text("x", encoding="utf-8")
+    with pytest.raises(ExportError, match="Could not write"):
+        write_feature_tables([classes_table()], blocker / "jf.gpkg", "EPSG:4674")
