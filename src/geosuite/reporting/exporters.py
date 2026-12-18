@@ -1,4 +1,6 @@
-"""Vector export of areas of interest: GeoPackage, GeoJSON, FlatGeobuf, Shapefile, KML or KMZ.
+"""Vector export: areas of interest in any format, and the layers of a vector theme report.
+
+Areas of interest go to a GeoPackage, GeoJSON, FlatGeobuf, Shapefile, KML or KMZ.
 
 The format follows the file extension. Every file gets one feature per AOI with
 the same attribute table, short enough for the 10-character Shapefile limit:
@@ -14,6 +16,10 @@ source    One-line citation of the boundary
 accessed  Date the boundary was downloaded (ISO 8601)
 ========  ==========================================================
 
+The pieces of a vector theme (classes clipped to the unit, or drainage
+stretches and springs) go to one GeoPackage, one layer per
+:class:`FeatureTable`, by :func:`write_feature_tables`.
+
 GeoPandas and GDAL are imported only when a file is written, so commands that
 never export do not pay their start-up time. KML and KMZ are written by
 :mod:`geosuite.reporting.kml` without GDAL, whose KMZ support depends on how it
@@ -22,9 +28,12 @@ was built.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
+
+from shapely.geometry.base import BaseGeometry
 
 from geosuite.domain.aoi import AOI
 from geosuite.exceptions import ExportError
@@ -126,6 +135,67 @@ def write_aois(aois: Sequence[AOI], path: Path) -> Path:
     except Exception as exc:  # pyogrio raises its own DataSourceError, OSError...
         raise ExportError(f"Could not write {path}: {type(exc).__name__}: {exc}") from exc
     log.debug("Wrote %d feature(s) to %s (%s)", len(aois), path, driver)
+    return path
+
+
+@dataclass(frozen=True, slots=True)
+class FeatureTable:
+    """One layer of a GeoPackage: a row of attributes per geometry.
+
+    Attributes:
+        name: Layer name.
+        rows: Attributes of each feature, all with the same keys.
+        geometries: Geometry of each feature, in the CRS given to the writer.
+    """
+
+    name: str
+    rows: tuple[Mapping[str, Any], ...]
+    geometries: tuple[BaseGeometry, ...]
+
+    def __post_init__(self) -> None:
+        """Reject a table whose rows and geometries do not pair up."""
+        if len(self.rows) != len(self.geometries):
+            raise ValueError(
+                f"Layer {self.name!r} has {len(self.rows)} row(s) "
+                f"and {len(self.geometries)} geometries"
+            )
+
+
+def write_feature_tables(tables: Sequence[FeatureTable], path: Path, crs: str) -> Path:
+    """Write each table as a layer of one GeoPackage, replacing the file if it exists.
+
+    Empty tables are skipped; a file is written as long as one table has features.
+
+    Args:
+        tables: Layers to write.
+        path: Output file, ``.gpkg``.
+        crs: CRS of every geometry, e.g. ``EPSG:4674``.
+
+    Returns:
+        The path written.
+
+    Raises:
+        ExportError: For another extension, no feature at all, or a write failure.
+    """
+    if vector_driver(path) != "GPKG":
+        raise ExportError(f"Cannot write {path.name!r}: layers of a report go to a .gpkg file")
+    filled = [table for table in tables if table.rows]
+    if not filled:
+        raise ExportError(f"Nothing to write to {path.name}: every layer is empty")
+
+    import geopandas as gpd  # noqa: PLC0415 - heavy import, only when exporting
+
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _remove_existing(path, "GPKG")
+        for table in filled:
+            frame = gpd.GeoDataFrame(
+                [dict(row) for row in table.rows], geometry=list(table.geometries), crs=crs
+            )
+            frame.to_file(path, driver="GPKG", engine="pyogrio", layer=table.name)
+    except Exception as exc:  # pyogrio raises its own DataSourceError, OSError...
+        raise ExportError(f"Could not write {path}: {type(exc).__name__}: {exc}") from exc
+    log.debug("Wrote %d layer(s) to %s", len(filled), path)
     return path
 
 
