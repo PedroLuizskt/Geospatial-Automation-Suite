@@ -1,0 +1,85 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "id": "PD_ORDEM.5287",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -43.45,
+       -21.95
+      ],
+      [
+       -43.45,
+       -21.55
+      ],
+      [
+       -43.7,
+       -21.55
+      ],
+      [
+       -43.7,
+       -21.95
+      ],
+      [
+       -43.45,
+       -21.95
+      ]
+     ]
+    ]
+   },
+   "geometry_name": "geom",
+   "properties": {
+    "legenda": "Argissolo"
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "PD_ORDEM.2518",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -43.3,
+       -21.8
+      ],
+      [
+       -43.3,
+       -21.7
+      ],
+      [
+       -43.45,
+       -21.7
+      ],
+      [
+       -43.45,
+       -21.8
+      ],
+      [
+       -43.3,
+       -21.8
+      ]
+     ]
+    ]
+   },
+   "geometry_name": "geom",
+   "properties": {
+    "legenda": "Afloramentos Rochosos, Dunas e Áreas Urbanas"
+   }
+  }
+ ],
+ "totalFeatures": 3,
+ "numberMatched": 3,
+ "numberReturned": 2,
+ "timeStamp": "2026-12-16T17:24:02.472Z",
+ "crs": {
+  "type": "name",
+  "properties": {
+   "name": "urn:ogc:def:crs:EPSG::4674"
+  }
+ }
+}

@@ -20,6 +20,17 @@ Example:
     >>> fake = FakeEarthEngineGateway(surfaces={"dem": [(500.0, 2.0e6), (900.0, 1.0e6)]})
     >>> fake.value_areas(ClassifiedLayer(source=dem, breaks=(800.0,)), box(-44, -21, -43, -20))
     {1: 2000000.0, 2: 1000000.0}
+
+:class:`FakeFeatureService` holds the features of each layer, by layer name,
+and answers like a WFS or ArcGIS server: the features that meet the bounding
+box of the region (every feature of a whole layer).
+
+Example:
+    >>> from geosuite.domain.features import Feature, FeatureLayer, ServiceKind
+    >>> soils = FeatureLayer(ServiceKind.WFS, "https://wfs", "CREN:PD_ORDEM", ("legenda",))
+    >>> features = FakeFeatureService({soils.name: [Feature(box(-44, -21, -43.9, -20.9))]})
+    >>> len(features.features(soils, box(-43.95, -20.95, -43.5, -20.5)))
+    1
 """
 
 from __future__ import annotations
@@ -36,6 +47,7 @@ from pyproj import Transformer
 from geosuite.core.crs import SIRGAS2000_GEOGRAPHIC
 from geosuite.core.geometry import Polygonal
 from geosuite.core.raster import PixelGrid
+from geosuite.domain.features import Feature, FeatureLayer
 from geosuite.domain.layers import (
     AssetLayer,
     BinnedLayer,
@@ -48,7 +60,13 @@ from geosuite.domain.layers import (
 )
 from geosuite.domain.statistics import BandIntegral, SceneCount, scene_counts
 
-__all__ = ["FakeEarthEngineGateway", "GatewayCall", "surface_name"]
+__all__ = [
+    "FakeEarthEngineGateway",
+    "FakeFeatureService",
+    "FeatureCall",
+    "GatewayCall",
+    "surface_name",
+]
 
 type Patches = Sequence[tuple[float, float]]
 """``[(value, m²), ...]``: a surface as pieces of constant value."""
@@ -235,3 +253,38 @@ def _stripes(areas: Mapping[int, float], region: Polygonal, grid: PixelGrid) -> 
     inside = shapely.contains_xy(region, lons, lats)
     values[~inside] = 0
     return values
+
+
+@dataclass(frozen=True, slots=True)
+class FeatureCall:
+    """One call received by :class:`FakeFeatureService`."""
+
+    method: str
+    layer: str
+    bounds: tuple[float, float, float, float] | None
+    label: str = ""
+
+
+@dataclass
+class FakeFeatureService:
+    """In-memory :class:`~geosuite.ports.FeatureService`.
+
+    Attributes:
+        layers: Features of each layer, by layer name; unknown layers are empty.
+        calls: Every call received, in order.
+    """
+
+    layers: Mapping[str, Sequence[Feature]] = field(default_factory=dict)
+    calls: list[FeatureCall] = field(default_factory=list)
+
+    def features(
+        self, layer: FeatureLayer, region: Polygonal, *, label: str = ""
+    ) -> tuple[Feature, ...]:
+        """Features of ``layer`` meeting the bounding box of ``region`` (all, for a whole layer)."""
+        bounds = None if layer.whole else tuple(float(v) for v in region.bounds)
+        self.calls.append(FeatureCall("features", layer.name, bounds, label))  # type: ignore[arg-type]
+        stored = tuple(self.layers.get(layer.name, ()))
+        if layer.whole:
+            return stored
+        envelope = shapely.box(*region.bounds)
+        return tuple(item for item in stored if item.geometry.intersects(envelope))
