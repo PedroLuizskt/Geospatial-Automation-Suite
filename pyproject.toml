@@ -62,9 +62,16 @@ dependencies = [
 ee = [
   "earthengine-api>=1.4",
 ]
+# DuckDB, to read CAR perimeters from the GeoParquet copy on Source Cooperative
+# (--source parquet) with HTTP range requests.
+parquet = [
+  "duckdb>=1.1",
+]
 # Development toolchain. Linters are pinned so local runs, pre-commit and CI agree.
 dev = [
   "defusedxml>=0.7",
+  # The GeoParquet adapter is tested against a small file written by DuckDB itself.
+  "duckdb>=1.1",
   "hypothesis>=6.120",
   "mypy==2.4.1",
   "nox>=2025.2.9",
