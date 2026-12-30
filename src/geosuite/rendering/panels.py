@@ -333,7 +333,8 @@ class Symbol(StrEnum):
 class LegendItem:
     """One legend entry: a symbol and its label.
 
-    ``linewidth`` is the width of a :attr:`Symbol.LINE` (rivers by order), in points.
+    ``linewidth`` is the width of a :attr:`Symbol.LINE` (rivers by order), in points;
+    ``hatch`` the matplotlib hatch of a :attr:`Symbol.FILL` (Legal Reserve, easements).
     """
 
     label: str
@@ -341,6 +342,7 @@ class LegendItem:
     facecolor: str = "none"
     edgecolor: str = "#000000"
     linewidth: float = 1.0
+    hatch: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -407,6 +409,7 @@ class LegendPanel(_TextPanel):
                     facecolor=item.facecolor,
                     edgecolor=item.edgecolor,
                     linewidth=0.6,
+                    hatch=item.hatch,
                 )
             case Symbol.LINE:
                 writer.rectangle(x, y, (width, height), facecolor=style.map_background)
