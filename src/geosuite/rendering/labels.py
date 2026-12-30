@@ -215,6 +215,153 @@ _LABELS: Final[dict[str, tuple[str, str]]] = {
         "Rede {network} pedida com --network.",
         "{network} network asked with --network.",
     ),
+    # CAR reports: one property and the dossier of a municipality
+    "car_property_title": ("CARACTERIZAÇÃO DO IMÓVEL (CAR)", "CAR PROPERTY CHARACTERIZATION"),
+    "car_property_product": (
+        "Caracterização de imóvel rural do CAR",
+        "CAR rural property characterization",
+    ),
+    "car_property_summary": ("ÁREAS E RESERVA LEGAL", "AREAS AND LEGAL RESERVE"),
+    "car_themes_heading": ("TEMAS DECLARADOS NO CAR", "THEMES DECLARED IN THE CAR"),
+    "car_perimeter": ("Limite do imóvel (CAR)", "Property boundary (CAR)"),
+    "car_code": ("Código CAR", "CAR code"),
+    "car_status": ("Situação", "Status"),
+    "car_condition": ("Condição", "Condition"),
+    "car_kind": ("Tipo", "Type"),
+    "car_municipality": ("Município", "Municipality"),
+    "car_modules": ("Módulos fiscais", "Fiscal modules"),
+    "car_declared_area": ("Área declarada", "Declared area"),
+    "car_measured_area": ("Área medida", "Measured area"),
+    "car_created": ("Inscrição", "Registered on"),
+    "car_updated": ("Atualização", "Updated on"),
+    "car_measured_in": ("Áreas medidas em", "Areas measured in"),
+    "car_perimeters": ("Imóveis (CAR)", "Properties (CAR)"),
+    "car_themes": ("Temas (CAR)", "Themes (CAR)"),
+    "car_biomes": ("Biomas", "Biomes"),
+    "car_areas_heading": ("QUADRO GERAL DE ÁREAS (ha)", "GENERAL TABLE OF AREAS (ha)"),
+    "car_themes_detail": ("TEMAS DECLARADOS (ha)", "DECLARED THEMES (ha)"),
+    "car_no_themes": ("Nenhum tema declarado", "No theme declared"),
+    "car_other_themes": ("Outros temas", "Other themes"),
+    "car_declared_short": ("declarada", "declared"),
+    "car_reserve_heading": ("BALANÇO DE RESERVA LEGAL (ha)", "LEGAL RESERVE BALANCE (ha)"),
+    "car_reserve_required": ("RL exigida (art. 12)", "Required RL (art. 12)"),
+    "car_reserve_declared": ("RL declarada", "Declared RL"),
+    "car_reserve_native": ("RL com vegetação nativa", "RL with native vegetation"),
+    "car_reserve_balance": ("Saldo", "Balance"),
+    "car_reserve_effective": ("Percentual efetivo", "Effective share"),
+    "reserve_surplus": ("superávit", "surplus"),
+    "reserve_compliant": ("atende ao mínimo", "meets the minimum"),
+    "reserve_deficit": ("déficit", "deficit"),
+    "legal_amazon_in": ("Amazônia Legal", "Legal Amazon"),
+    "legal_amazon_out": ("fora da Amazônia Legal", "outside the Legal Amazon"),
+    "biome_unknown": ("Bioma não mapeado", "Biome not mapped"),
+    "typology_forest": ("floresta", "forest"),
+    "typology_cerrado": ("cerrado", "cerrado"),
+    "typology_general_fields": ("campos gerais", "general fields"),
+    "car_chart_areas": ("Quadro de áreas (% do imóvel)", "Areas (% of the property)"),
+    "car_chart_reserve": ("Reserva Legal (ha)", "Legal Reserve (ha)"),
+    "car_unknown": ("sem informação", "not stated"),
+    "car_outlined_note": (
+        "APP e hidrografia com contorno realçado para aparecerem na escala do mapa",
+        "APP and water outlined so they show at the map scale",
+    ),
+    "note_car_utm": (
+        "Áreas medidas no plano da zona UTM do imóvel ({crs}), como o SICAR as declara; "
+        "cada tema é recortado pelo limite do imóvel e os polígonos de um mesmo grupo são "
+        "dissolvidos, de modo que sobreposições contam uma vez.",
+        "Areas measured on the plane of the UTM zone of the property ({crs}), as the SICAR "
+        "declares them; every theme is cut to the property boundary and the polygons of a "
+        "group are dissolved, so overlaps count once.",
+    ),
+    "note_car_reserve": (
+        "RL exigida ponderada por área (Lei 12.651/2012, art. 12, § 2º): cada parte do "
+        "imóvel em um bioma do IBGE (1:250.000), dentro ou fora da Amazônia Legal (LC "
+        "124/2007), tem o seu percentual; a v1 escolhia um único percentual para o imóvel.",
+        "Required RL weighted by area (Lei 12.651/2012, art. 12, para. 2): each part of the "
+        "property in an IBGE biome (1:250,000), inside or outside the Legal Amazon (LC "
+        "124/2007), keeps its own share; v1 picked one share for the whole property.",
+    ),
+    "note_car_typology": (
+        "Na Amazônia Legal, a formação (floresta, cerrado ou campos gerais) é aproximada "
+        "pelo bioma.",
+        "Inside the Legal Amazon, the formation (forest, cerrado or general fields) is "
+        "approximated by the biome.",
+    ),
+    "note_car_scope": (
+        "Fora do balanço: reduções do art. 12, §§ 4º e 5º, cômputo de APP na RL (art. 15), "
+        "regras de transição (arts. 67 e 68) e desconto de servidões administrativas.",
+        "Left out of the balance: the reductions of art. 12, paras. 4 and 5, counting APP in "
+        "the RL (art. 15), the transitional rules (arts. 67 and 68) and easement discounts.",
+    ),
+    "note_car_small": (
+        "Imóvel de até 4 módulos fiscais: se em 22/07/2008 a vegetação nativa era menor que o "
+        "percentual exigido, a RL pode ser essa vegetação (art. 67).",
+        "Property of up to 4 fiscal modules: if its native vegetation on 2008-07-22 was "
+        "below the required share, the RL may be that vegetation (art. 67).",
+    ),
+    "note_car_copy": (
+        "Perímetros da cópia GeoParquet do SICAR publicada pelo WRI no Source Cooperative "
+        "(licença other); pode estar desatualizada em relação ao SICAR.",
+        "Perimeters from the GeoParquet copy of the SICAR published by WRI on Source "
+        "Cooperative (license other); it may lag behind the SICAR.",
+    ),
+    "note_car_archive": (
+        "Perímetro e temas lidos do arquivo baixado da consulta pública do SICAR.",
+        "Perimeter and themes read from the file downloaded from the SICAR public consultation.",
+    ),
+    "note_car_declared": (
+        "A área declarada de um tema pode diferir da medida quando o polígono ultrapassa o "
+        "limite do imóvel.",
+        "The declared area of a theme may differ from the measured one when its polygon "
+        "goes past the property boundary.",
+    ),
+    "car_dossier_title": ("DOSSIÊ CAR MUNICIPAL", "MUNICIPAL CAR DOSSIER"),
+    "car_dossier_product": ("Dossiê CAR do município", "Municipal CAR dossier"),
+    "car_dossier_summary": ("RESUMO DO CADASTRO", "REGISTRY SUMMARY"),
+    "car_status_heading": ("IMÓVEIS POR SITUAÇÃO", "PROPERTIES BY STATUS"),
+    "car_size_heading": ("IMÓVEIS POR TAMANHO", "PROPERTIES BY SIZE"),
+    "car_kind_heading": ("IMÓVEIS POR TIPO", "PROPERTIES BY TYPE"),
+    "car_largest_heading": ("MAIORES IMÓVEIS (ha)", "LARGEST PROPERTIES (ha)"),
+    "car_registrations": ("Imóveis cadastrados", "Registered properties"),
+    "car_declared_total": ("Área declarada (todos)", "Declared area (all)"),
+    "car_active_area": ("Área declarada (ativos)", "Declared area (active)"),
+    "car_active_cover": ("Município coberto por ativos", "Municipality covered by active"),
+    "car_active_overlap": ("Sobreposição entre ativos", "Overlap among active"),
+    "car_municipal_area": ("Área do município", "Municipality area"),
+    "car_count_area": ("{count} imóveis, {area} ha", "{count} properties, {area} ha"),
+    "car_chart_status": ("Imóveis por situação (número)", "Properties by status (count)"),
+    "car_chart_size": ("Área declarada por tamanho (ha)", "Declared area by size (ha)"),
+    "car_chart_condition": ("Imóveis por condição (número)", "Properties by condition (count)"),
+    "note_car_membership_wfs": (
+        "Imóveis com o código IBGE do município no SICAR (cod_municipio_ibge), em qualquer "
+        "situação; um perímetro pode passar do limite municipal.",
+        "Properties with the IBGE code of the municipality in the SICAR (cod_municipio_ibge), "
+        "whatever their status; a perimeter may cross the municipal limit.",
+    ),
+    "note_car_membership_prefix": (
+        "Imóveis cujo código CAR começa pela UF e pelo código IBGE do município (a cópia não "
+        "tem o código IBGE).",
+        "Properties whose CAR code starts with the state and the IBGE code of the "
+        "municipality (the copy has no IBGE code).",
+    ),
+    "note_car_dossier_areas": (
+        "Áreas por grupo somam as áreas declaradas; a cobertura do município e a sobreposição "
+        "entre ativos são medidas em {crs}, sobreposições contadas uma vez.",
+        "Areas by group sum the declared areas; the cover of the municipality and the overlap "
+        "among active properties are measured in {crs}, overlaps counted once.",
+    ),
+    "note_car_size": (
+        "Tamanho em módulos fiscais (Lei 8.629/1993, art. 4): minifúndio < 1, pequena 1 a 4, "
+        "média 4 a 15, grande > 15.",
+        "Size in fiscal modules (Lei 8.629/1993, art. 4): minifundium < 1, small 1 to 4, "
+        "medium 4 to 15, large > 15.",
+    ),
+    "note_car_tables": (
+        "A lista de todos os imóveis está no CSV e no GeoPackage ao lado do PDF (a v1 "
+        "imprimia 25 imóveis por página).",
+        "Every property is listed in the CSV and the GeoPackage next to the PDF (v1 printed "
+        "25 properties per page).",
+    ),
 }
 
 _HEMISPHERES: Final[dict[Language, tuple[str, str, str, str]]] = {
