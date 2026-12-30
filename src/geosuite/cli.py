@@ -16,7 +16,10 @@ Commands:
             ``forest-type`` and ``tree-proximate-people`` the raster theme
             reports (``geosuite report slope --help``); ``report soils``,
             ``geomorphology``, ``vegetation``, ``biomes`` and ``hydrography``
-            the vector theme reports from the IBGE and ANA feature services.
+            the vector theme reports from the IBGE and ANA feature services,
+            and ``report car property`` / ``report car municipality`` the CAR
+            characterization of a property from its code and the CAR dossier
+            of a municipality.
 
 Data (summaries) goes to stdout and log lines ([INFO], [OK], [AVISO], [ERRO])
 to stderr, so ``geosuite aoi ... > summary.txt`` keeps only the data.
@@ -29,6 +32,7 @@ import platform
 import sys
 from collections.abc import Callable, Sequence
 from datetime import date
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, NamedTuple
 
@@ -41,6 +45,7 @@ from geosuite.adapters.ibge.malhas import MeshQuality
 from geosuite.config import load_settings
 from geosuite.core.crs import crs_label
 from geosuite.domain.aoi import AOI
+from geosuite.domain.car import CarSource, car_unit
 from geosuite.domain.catalog import (
     THEMES,
     VECTOR_THEMES,
@@ -61,6 +66,15 @@ from geosuite.rendering.labels import Language
 from geosuite.rendering.styles import PaperSize
 from geosuite.reporting.exporters import vector_driver, write_aois
 from geosuite.workflows.aoi import AOIService, open_aoi_service
+from geosuite.workflows.car import (
+    CarReportOptions,
+    CarReportService,
+    DossierReport,
+    PropertyReport,
+    export_car_report,
+    open_car_service,
+)
+from geosuite.workflows.car import default_pdf_path as car_pdf_path
 from geosuite.workflows.land_cover import (
     LandCoverReport,
     LandCoverReportOptions,
@@ -110,6 +124,7 @@ class OptionalExtra(NamedTuple):
 
 OPTIONAL_EXTRAS: tuple[OptionalExtra, ...] = (
     OptionalExtra(extra="ee", module="ee", distribution="earthengine-api"),
+    OptionalExtra(extra="parquet", module="duckdb", distribution="duckdb"),
 )
 
 app = typer.Typer(
@@ -1400,6 +1415,258 @@ for _key, _vector in VECTOR_THEMES.items():
     _short = f"{text(_vector.product, 'en')}, {_publisher} (alias: {_alias})."
     report_app.add_typer(_group, name=_key, short_help=_short)
     report_app.add_typer(_group, name=_alias, hidden=True)
+
+
+# ---------------------------------------------------------------------------
+# geosuite report car: one property from its code, the dossier of a municipality
+# ---------------------------------------------------------------------------
+
+car_app = typer.Typer(
+    help=(
+        "CAR (Cadastro Ambiental Rural): the characterization of a property from its code "
+        "and the dossier of a municipality, from the SICAR web services."
+    ),
+    no_args_is_help=True,
+)
+report_app.add_typer(car_app, name="car")
+
+
+class PerimeterSource(StrEnum):
+    """Where the CAR perimeters are read from (``--source``)."""
+
+    WFS = "wfs"
+    PARQUET = "parquet"
+
+
+CarPdfOption = Annotated[
+    Path | None,
+    typer.Option(
+        "--output",
+        "-o",
+        help=(
+            "PDF to write; PNG, JSON, CSV and GeoPackage beside it "
+            "(default: outputs/<unit>_car_imovel.pdf or _car_municipio.pdf)."
+        ),
+        dir_okay=False,
+    ),
+]
+SourceOption = Annotated[
+    PerimeterSource,
+    typer.Option(
+        "--source",
+        help=(
+            "Perimeters from the SICAR GeoServer (wfs, default) or from the GeoParquet copy "
+            "on Source Cooperative (parquet, needs the 'parquet' extra; flagged in the stamp)."
+        ),
+    ),
+]
+ZipOption = Annotated[
+    Path | None,
+    typer.Option(
+        "--zip",
+        help=(
+            "Zip of the property downloaded from the SICAR public consultation (or its "
+            "unzipped folder): perimeter and themes are read from it, offline."
+        ),
+        exists=True,
+    ),
+]
+CarJsonOption = Annotated[
+    bool, typer.Option("--json/--no-json", help="Also write the measurements as JSON.")
+]
+CarCsvOption = Annotated[
+    bool,
+    typer.Option(
+        "--csv/--no-csv",
+        help="Also write a CSV: the table of areas, or one row per property of a dossier.",
+    ),
+]
+CarGpkgOption = Annotated[
+    bool,
+    typer.Option(
+        "--gpkg/--no-gpkg", help="Also write the perimeters (and themes) as a GeoPackage."
+    ),
+]
+
+
+class CarRequest(NamedTuple):
+    """Options shared by the ``report car`` commands."""
+
+    output: Path | None
+    png: bool
+    json: bool
+    csv: bool
+    gpkg: bool
+    basemap: Basemap
+    paper: PaperSize
+    lang: Language
+    refresh: bool
+    offline: bool
+    source: PerimeterSource = PerimeterSource.WFS
+    archive: Path | None = None
+    quality: MeshQuality = MeshQuality.MAXIMA
+
+
+def _property_summary(report: PropertyReport) -> list[str]:
+    result = report.result
+    registry = result.registry
+    reserve = result.legal_reserve
+    status = registry.status.value if registry.status else "?"
+    kind = registry.kind.value if registry.kind else "?"
+    modules = f", {registry.fiscal_modules:,.2f} fiscal modules" if registry.fiscal_modules else ""
+    declared = (
+        f" (declared {registry.declared_area_ha:,.4f} ha)"
+        if registry.declared_area_ha is not None
+        else ""
+    )
+    areas = {row.key.value: row for row in result.areas}
+    return [
+        f"unit       {result.unit.car_code} (rural_property, {registry.municipality or '?'}"
+        f"/{result.unit.uf.value})",
+        f"registry   status {status}, type {kind}{modules}; source {registry.source.value}",
+        f"area       {result.area_ha:,.4f} ha in {result.crs}{declared}",
+        f"cover      native vegetation {areas['native_vegetation'].area_ha:,.4f} ha "
+        f"({areas['native_vegetation'].share:.1%}), consolidated "
+        f"{areas['consolidated'].area_ha:,.4f} ha",
+        f"app        {areas['app'].area_ha:,.4f} ha; legal reserve "
+        f"{areas['legal_reserve'].area_ha:,.4f} ha",
+        f"reserve    required {reserve.required_ha:,.4f} ha ({reserve.effective_fraction:.2%}), "
+        f"balance {reserve.balance_ha:+,.4f} ha ({reserve.status.value})",
+    ]
+
+
+def _dossier_summary(report: DossierReport) -> list[str]:
+    result = report.result
+    statuses = ", ".join(f"{row.key or '?'} {row.count:,}" for row in result.by_status)
+    return [
+        f"unit       {result.unit.label} (municipality, code {result.unit.geocode})",
+        f"source     {result.source.value}: {report.result.provenance[-1].citation()}",
+        f"registry   {result.count:,} propert(ies), declared {result.declared_area_ha:,.1f} ha",
+        f"status     {statuses or 'none'}",
+        f"active     cover {result.active_covered_share:.1%} of the municipality, "
+        f"overlap {result.active_overlap_ha:,.1f} ha",
+    ]
+
+
+def _run_car(
+    build: Callable[[CarReportService, CarReportOptions], PropertyReport | DossierReport],
+    request: CarRequest,
+) -> None:
+    """Shared body of the ``report car`` commands: read, measure, draw, export, print."""
+    policy = cache_policy(refresh=request.refresh, offline=request.offline)
+    if request.output is not None and request.output.suffix.lower() != ".pdf":
+        raise typer.BadParameter(
+            "the report is written as PDF: use a .pdf name", param_hint="--output"
+        )
+    settings = load_settings()
+    configure_logging(settings.log_level)
+    options = CarReportOptions(
+        paper=request.paper,
+        basemap=request.basemap,
+        lang=request.lang,
+        author=settings.author,
+        organization=settings.organization,
+        tile_cache=settings.cache_dir / "tiles",
+        today=date.today(),
+    )
+    with open_car_service(
+        settings,
+        policy=policy,
+        quality=request.quality,
+        source=CarSource(request.source.value),
+        archive=request.archive,
+    ) as service:
+        report = build(service, options)
+    kind = "property" if isinstance(report, PropertyReport) else "municipality"
+    pdf = request.output or car_pdf_path(kind, report.aoi.unit.slug, request.lang)
+    files = export_car_report(
+        report, pdf, png=request.png, json=request.json, csv=request.csv, gpkg=request.gpkg
+    )
+    log.success(
+        "%s: CAR %s report written (%d page(s), %d file(s))",
+        report.aoi.label,
+        kind,
+        len(report.pages),
+        len(files),
+    )
+    lines = (
+        _property_summary(report)
+        if isinstance(report, PropertyReport)
+        else _dossier_summary(report)
+    )
+    for line in [*lines, *(f"{path.suffix.lstrip('.'):<10} {path}" for path in files)]:
+        typer.echo(line)
+
+
+@car_app.command("property")
+def car_property(  # noqa: PLR0913, PLR0917 - one parameter per CLI option
+    code: Annotated[
+        str, typer.Argument(help="CAR code: UF-GEOCODE-HASH (MG-3121605-0C5F...38E2).")
+    ],
+    source: SourceOption = PerimeterSource.WFS,
+    archive: ZipOption = None,
+    output: CarPdfOption = None,
+    png: PagesPngOption = True,
+    json: CarJsonOption = True,
+    csv: CarCsvOption = True,
+    gpkg: CarGpkgOption = True,
+    basemap: BasemapOption = Basemap.ESRI,
+    paper: PaperOption = PaperSize.A3,
+    lang: LangOption = Language.PT_BR,
+    refresh: RefreshOption = False,
+    offline: OfflineOption = False,
+) -> None:
+    """Characterize a property from its CAR code: map, areas, RL balance (alias: imovel)."""
+    unit = car_unit(code)
+    request = CarRequest(
+        output, png, json, csv, gpkg, basemap, paper, lang, refresh, offline, source, archive
+    )
+    _run_car(lambda service, options: service.build_property(unit.car_code, options), request)
+
+
+@car_app.command("municipality")
+def car_municipality(  # noqa: PLR0913, PLR0917 - one parameter per CLI option
+    query: Annotated[str, typer.Argument(help="Name ('Buritizeiro') or 7-digit IBGE code.")],
+    uf: UfOption = None,
+    source: SourceOption = PerimeterSource.WFS,
+    output: CarPdfOption = None,
+    png: PagesPngOption = True,
+    json: CarJsonOption = True,
+    csv: CarCsvOption = True,
+    gpkg: CarGpkgOption = True,
+    basemap: BasemapOption = Basemap.ESRI,
+    paper: PaperOption = PaperSize.A3,
+    lang: LangOption = Language.PT_BR,
+    quality: QualityOption = MeshQuality.MAXIMA,
+    refresh: RefreshOption = False,
+    offline: OfflineOption = False,
+) -> None:
+    """CAR dossier of a municipality: registrations by status and size (alias: municipio)."""
+    request = CarRequest(
+        output,
+        png,
+        json,
+        csv,
+        gpkg,
+        basemap,
+        paper,
+        lang,
+        refresh,
+        offline,
+        source,
+        None,
+        quality,
+    )
+
+    def build(service: CarReportService, options: CarReportOptions) -> DossierReport:
+        aoi = service.aois.boundary(service.aois.municipality(query, uf))
+        return service.build_municipality(aoi, options)
+
+    _run_car(build, request)
+
+
+car_app.command("imovel", hidden=True)(car_property)
+car_app.command("municipio", hidden=True)(car_municipality)
 
 
 def run(argv: Sequence[str] | None = None) -> None:
