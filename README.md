@@ -34,7 +34,7 @@ The v1 scripts proved the idea, turning days of manual GIS work into minutes, bu
 | 5 | Earth Engine gateway and MapBiomas land cover | Done |
 | 6 | Remaining Earth Engine analyses | Done |
 | 7 | Vector analyses via IBGE WFS and ANA services | Done |
-| 8 | CAR (SICAR) property and municipal dossiers | Planned |
+| 8 | CAR (SICAR) property and municipal dossiers | Done |
 | 9 | Orchestration, integrated dossier and final CLI | Planned |
 | 10 | Documentation site and v2.0.0 release | Planned |
 
@@ -84,7 +84,7 @@ nox                                # lint, type-check and tests
 geosuite --version
 ```
 
-Install the Earth Engine client with `python -m pip install -e ".[dev,ee]"`. The script `python scripts/check_endpoints.py` smoke-checks the external services the data adapters will use. See [CONTRIBUTING.md](CONTRIBUTING.md) for conventions and quality gates.
+Install the Earth Engine client with `python -m pip install -e ".[dev,ee]"`, and DuckDB for the GeoParquet copy of the CAR with `".[parquet]"` (already part of `dev`). The script `python scripts/check_endpoints.py` smoke-checks the external services the data adapters will use. See [CONTRIBUTING.md](CONTRIBUTING.md) for conventions and quality gates.
 
 ## Official boundaries from IBGE
 
@@ -264,6 +264,69 @@ assert dominant is not None and dominant.label == "Latossolo"
 assert abs(soils.mapped_share - 1) < 0.001  # areas in Brazil Albers, clipped to the unit
 drainage = DrainageAnalysis(service, HYDROGRAPHY).run(aoi).result
 assert drainage.network == "5k" and drainage.springs == 6
+```
+
+## CAR properties and municipal dossiers
+
+Two reports read the Rural Environmental Registry (CAR) from the SICAR web services, with no CSV, GeoPackage or shapefile exported by hand:
+
+```bash
+geosuite report car property MG-3121605-0C5FDE61120E4BB7B3CD1728A97638E2     # one property, from its code
+geosuite report car property MG-3121605-0C5FDE61120E4BB7B3CD1728A97638E2 \
+    --zip MG-3121605-0C5FDE61120E4BB7B3CD1728A97638E2_Feições.zip           # offline, from the portal zip
+geosuite report car municipality Buritizeiro --uf MG                           # every registration of a municipality
+geosuite report car municipality 3109402 --source parquet --lang en            # from the GeoParquet copy
+```
+
+| Report | Sources | Map | Summary |
+| --- | --- | --- | --- |
+| `property` | perimeter: SICAR GeoServer `sicar:sicar_imoveis_<uf>`; declared themes: public consultation WFS (`consulta_publica`, 51 layers); biomes: IBGE `CREN:lm_bioma_250` | the declared themes over the basemap: native vegetation, consolidated area, water, APP and APP to restore filled; Legal Reserve, restricted use, easements and relief hatched over them | general table of areas, every declared theme with its measured and declared area, Legal Reserve balance by biome and Legal Amazon |
+| `municipality` | SICAR GeoServer filtered by `cod_municipio_ibge` (or the GeoParquet copy by the prefix of the CAR code); IBGE boundary | perimeters by status, active ones on top | counts and declared areas by status, type, size class (fiscal modules) and condition; largest properties; how much of the municipality the active properties cover, overlaps counted once |
+
+- **Access ([ADR 0001](docs/adr/0001-sicar-access.md)).** The SICAR GeoServer negotiates only TLS 1.2 with static RSA key exchange, which Python's default cipher list leaves out, so the HTTP client mounts a transport for `https://geoserver.car.gov.br` alone whose context appends `RSA+AESGCM` to Python's list; the certificate and the host name are still verified, and every other host keeps the defaults. A property is one `CQL_FILTER=cod_imovel='<code>'` request; a municipality is read by its IBGE code in pages of 1,000 sorted by `cod_imovel`. Themes come from the public consultation WFS, six layers per request, each feature with its SICAR theme name and declared area. Reads are cached with the regular lifetime (`GEOSUITE_CACHE_TTL_DAYS`), because the registry changes every day; `--refresh` reads them again.
+- **Areas in UTM, as the SICAR declares them.** Every area of a property is planar in the SIRGAS 2000 / UTM zone of the property: MG-3121605-0C5F...38E2 measures 35,535.1827 ha, exactly its declared area (Brazil Albers gives 35,550.7 ha and the ellipsoid 35,550.1 ha). Themes are cut to the perimeter and the polygons of a group are dissolved, so overlaps count once; when a declared polygon goes past the boundary, the table shows both areas.
+- **Legal Reserve weighted by area.** The requirement of Lei 12.651/2012, art. 12, is summed over the parts of the property under each IBGE biome, inside or outside the Legal Amazon (LC 124/2007; Maranhão split at 44°W), each with its share (80% forest, 35% cerrado, 20% general fields inside; 20% outside). Inside the Legal Amazon the formation is approximated by the biome. The reductions of art. 12, §§ 4 and 5, counting APP in the RL (art. 15), the transitional rules (arts. 67 and 68) and easement discounts stay out of the balance and are named in the notes.
+- **The portal zip.** `--zip` reads the perimeter and the themes of one property from the zip a person downloaded from the public consultation (its nested zips of UTF-8 shapefiles, or the folder they were unzipped into). The download is behind a captcha that this code never touches.
+- **The GeoParquet copy.** `--source parquet` reads perimeters from the copy WRI publishes on Source Cooperative, with DuckDB and HTTP range requests (the file is sorted in space: Buritizeiro reads 3 of 212 row groups). It is a third-party snapshot, licensed "other", that can lag behind the SICAR and has no IBGE code, so the stamp and the notes say so and a municipality is selected by the prefix of the CAR code.
+- **Files.** PDF (map and summary), one PNG per page, the result as JSON, a CSV (the general table of a property, or one row per property of a dossier) and a GeoPackage (`perimeter` and `themes`, or `properties`).
+- Portuguese aliases: `imovel` and `municipio`.
+
+**Differences from v1.**
+
+| Item | v1 | v2 |
+| --- | --- | --- |
+| Inputs | a state CSV and a GeoPackage exported by hand; the folder of shapefiles of one property | the SICAR web services, by CAR code or by municipality; the portal zip read as it is |
+| Legal Reserve | one share for the whole property: the first biome found (`.iloc[0]`) and the Legal Amazon tested with `intersects` | a share for each part of the property, by biome and Legal Amazon, summed |
+| Areas | the `area` column of the files | measured in the UTM zone of the property, matching the declared areas |
+| Municipal tables | 25 properties per page (107 pages for Buritizeiro/MG) | one summary page, every property in the CSV and the GeoPackage |
+| Counts | the snapshot of the exported CSV | the registry on the day of the report |
+
+`tests/integration/test_car_sources_live.py` reads MG-3121605-0C5F...38E2 from the SICAR GeoServer and the public consultation, characterizes it, lists every registration of Buritizeiro/MG and, with DuckDB installed, reads the GeoParquet copy (`pytest tests/integration/test_car_sources_live.py --run-integration -v`). Offline, the analyses run on the demo world of `geosuite.testing.car_demo`:
+
+```python
+from shapely.geometry import box
+
+from geosuite.analyses.car_property import PropertyCharacterization
+from geosuite.core.forest_code import ReserveStatus
+from geosuite.domain.car_property import AreaKey
+from geosuite.domain.features import Feature
+from geosuite.domain.vector_themes.vegetation import BIOME_LIMITS
+from geosuite.testing import FakeFeatureService
+from geosuite.testing.car_demo import DEMO_CODE, FakeCarRepository, FakeCarThemes, demo_property
+
+record, themes = demo_property(DEMO_CODE, (-43.95, -18.20, -43.85, -18.10))
+# On the real services: FeatureClient (IBGE WFS), SicarGeoServer and ConsultaThemes (SICAR)
+biomes = FakeFeatureService(
+    {BIOME_LIMITS.name: [Feature(box(-50, -25, -40, -10), {"bioma": "Cerrado"})]}
+)
+perimeter = FakeCarRepository([record]).property(DEMO_CODE)
+declared = FakeCarThemes({DEMO_CODE: themes}).themes(DEMO_CODE)
+result = PropertyCharacterization(biomes).run(perimeter, declared).result
+assert result.crs == "EPSG:31983"  # SIRGAS 2000 / UTM zone 23S, where the SICAR measures
+assert round(result.area(AreaKey.LEGAL_RESERVE).share, 2) == 0.25
+# Cerrado, outside the Legal Amazon: 20% of the property
+assert round(result.legal_reserve.effective_fraction, 4) == 0.2
+assert result.legal_reserve.status is ReserveStatus.SURPLUS
 ```
 
 ## Domain model (preview)

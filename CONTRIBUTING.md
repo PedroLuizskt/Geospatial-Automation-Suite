@@ -26,7 +26,7 @@ python -m pip install -e ".[dev]"
 pre-commit install
 ```
 
-Optional extras: `.[ee]` installs the Google Earth Engine client (`python -m pip install -e ".[dev,ee]"`).
+Optional extras: `.[ee]` installs the Google Earth Engine client (`python -m pip install -e ".[dev,ee]"`); `.[parquet]` installs DuckDB, which reads the GeoParquet copy of the CAR (`--source parquet`) and is part of `dev`, so its adapter is tested everywhere.
 
 The mypy hook of pre-commit checks a snapshot of the staged files (`scripts/precommit_mypy.py` copies the git index to `.mypy_cache/precommit/`), so a commit is type-checked exactly as it will be stored, whatever else is changed or untracked in the working tree.
 
@@ -39,7 +39,7 @@ The mypy hook of pre-commit checks a snapshot of the staged files (`scripts/prec
 | Tests | `pytest --cov` | All green, branch coverage of at least 95%; every docstring example runs |
 | Everything, as CI runs it | `nox` | Sessions `lint`, `typecheck` and `tests` |
 
-The default test suite never touches the network. Tests marked `integration` (external HTTP services) or `ee` (Google Earth Engine) run only with `pytest --run-integration` or `pytest --run-ee`; `pytest tests/earthengine --run-ee -v` measures every raster theme over a small sample on the real Earth Engine and is the first check after changing a dataset or recipe. Likewise, `pytest tests/integration/test_vector_sources_live.py --run-integration -v` reads every layer of the vector themes (IBGE WFS and ANA ArcGIS) over a small box of Juiz de Fora; run it before changing a layer or its attributes. Feature services are replaced in tests by `geosuite.testing.FakeFeatureService`, and `geosuite.testing.vector_demo` holds a ready world for every vector theme. Earth Engine is replaced in tests by `geosuite.testing.FakeEarthEngineGateway`, which answers from tables (land cover) or from surfaces of `(value, area)` patches (recipes) given in advance and draws plausible map pixels; `geosuite.testing.demo` holds a ready world for every theme of the catalog.
+The default test suite never touches the network. Tests marked `integration` (external HTTP services) or `ee` (Google Earth Engine) run only with `pytest --run-integration` or `pytest --run-ee`; `pytest tests/earthengine --run-ee -v` measures every raster theme over a small sample on the real Earth Engine and is the first check after changing a dataset or recipe. Likewise, `pytest tests/integration/test_vector_sources_live.py --run-integration -v` reads every layer of the vector themes (IBGE WFS and ANA ArcGIS) over a small box of Juiz de Fora; run it before changing a layer or its attributes. `pytest tests/integration/test_car_sources_live.py --run-integration -v` does the same for the CAR: the SICAR GeoServer (with the TLS settings of [ADR 0001](docs/adr/0001-sicar-access.md)), the public consultation WFS and the GeoParquet copy. CAR sources are replaced in tests by `geosuite.testing.car_demo` (`FakeCarRepository`, `FakeCarThemes`, a demo property and a grid of registrations for a municipality). Feature services are replaced in tests by `geosuite.testing.FakeFeatureService`, and `geosuite.testing.vector_demo` holds a ready world for every vector theme. Earth Engine is replaced in tests by `geosuite.testing.FakeEarthEngineGateway`, which answers from tables (land cover) or from surfaces of `(value, area)` patches (recipes) given in advance and draws plausible map pixels; `geosuite.testing.demo` holds a ready world for every theme of the catalog.
 
 `python scripts/check_endpoints.py` (or `nox -s endpoints`) smoke-checks the external services used by the data adapters. Add `--ee --ee-project <project>` to include the Earth Engine assets.
 
@@ -49,6 +49,10 @@ HTTP adapters are tested with [respx](https://lundberg.github.io/respx/) against
 - `python scripts/record_mapbiomas_fixtures.py --municipal-xlsx <file> [--ee]`: the MapBiomas legend and the official areas of the parity units (`tests/parity`), plus, with `--ee`, the same areas measured by `geosuite`. The municipal workbook is downloaded by hand from the link the script prints.
 
 `tests/fixtures/features/` is the exception: pages of the IBGE WFS and of the ANA ArcGIS servers in the exact shape they answered a probe in December 2026 (envelopes, identifiers and attributes kept, geometries simplified to stay small). The live test of the vector themes is what checks them against the servers.
+
+`tests/fixtures/sicar/` is another: the answers of the SICAR GeoServer and of the public consultation for MG-3121605-0C5FDE61120E4BB7B3CD1728A97638E2 as they came on 2026-12-30 (theme polygons simplified to about 30 m), and the zip of that property downloaded from the portal (39 KB), which the archive adapter reads as it is. The live test of the CAR sources is what checks them against the servers.
+
+Decisions that shape the adapters are recorded in `docs/adr/` (one Markdown file per decision, numbered).
 
 ## Branches and commits
 
