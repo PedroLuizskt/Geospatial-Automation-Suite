@@ -18,6 +18,12 @@ Python and NumPy.
 :class:`FeatureService` is how vector themes read web feature services (the
 IBGE GeoServer, the ANA ArcGIS servers): the features of a layer around a
 region.
+
+The CAR reports read the registry through :class:`CarRepository` (perimeters
+of a property or of every property of a municipality) and
+:class:`CarThemeSource` (the themes declared in a property); the zip of one
+property only answers :class:`CarPropertySource`, the first half of the
+repository.
 """
 
 from __future__ import annotations
@@ -37,6 +43,7 @@ from numpy.typing import NDArray
 from geosuite.core.geometry import Polygonal
 from geosuite.core.raster import PixelGrid
 from geosuite.domain.aoi import AOI
+from geosuite.domain.car import CarRead, CarThemes
 from geosuite.domain.features import Feature, FeatureLayer
 from geosuite.domain.gazetteer import Gazetteer
 from geosuite.domain.layers import Layer
@@ -293,5 +300,50 @@ class FeatureService(Protocol):
             layer: The layer and how it is paged.
             region: Area of interest, longitude/latitude.
             label: What the region is, for log lines.
+        """
+        ...
+
+
+class CarPropertySource(Protocol):
+    """Source of the perimeter and registry attributes of one CAR property."""
+
+    def property(self, code: str) -> CarRead:
+        """The registration of ``code`` (one property in the answer).
+
+        Args:
+            code: CAR code, ``UF-GEOCODE-HASH``.
+
+        Raises:
+            AOINotFoundError: If the registry has no property with this code.
+            DataSourceError: If the source fails.
+        """
+        ...
+
+
+class CarRepository(CarPropertySource, Protocol):
+    """Perimeters of the CAR: one property, or every property of a municipality."""
+
+    def municipality(self, unit: Municipality, region: Polygonal) -> CarRead:
+        """Every property registered in ``unit``, whatever its status.
+
+        Args:
+            unit: The municipality (its IBGE geocode selects the properties).
+            region: Its boundary, longitude/latitude (sources that filter by
+                box use its bounds).
+
+        Raises:
+            DataSourceError: If the source fails.
+        """
+        ...
+
+
+class CarThemeSource(Protocol):
+    """Themes declared in a CAR property (vegetation, APP, Legal Reserve...)."""
+
+    def themes(self, code: str) -> CarThemes:
+        """Every theme polygon declared in the property ``code``, derived themes left out.
+
+        Raises:
+            DataSourceError: If the source fails.
         """
         ...
