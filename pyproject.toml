@@ -73,7 +73,7 @@ dev = [
   # The GeoParquet adapter is tested against a small file written by DuckDB itself.
   "duckdb>=1.1",
   "hypothesis>=6.120",
-  "mypy==2.4.1",
+  "mypy==2.5.0",
   "nox>=2025.2.9",
   # Reads the MapBiomas statistics workbooks in scripts/record_mapbiomas_fixtures.py.
   "openpyxl>=3.1",
@@ -82,7 +82,7 @@ dev = [
   "pytest-cov>=6.0",
   # Mocks httpx at the transport level, so adapters run unchanged against recorded responses.
   "respx>=0.22",
-  "ruff==0.17.6",
+  "ruff==0.17.8",
   "types-defusedxml>=0.7",
   "types-openpyxl>=3.1",
   "types-shapely>=2.0",
