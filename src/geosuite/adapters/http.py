@@ -9,6 +9,11 @@ commercial APIs, so every request goes through :class:`HttpClient`, which:
 * turns every final failure into :class:`~geosuite.exceptions.DataSourceError`
   with the URL and the reason, so the CLI prints one ``[ERRO]`` line.
 
+A server with unusual needs gets its own transport for its origin only
+(``mounts``): the SICAR GeoServer, for example, needs a TLS cipher suite that
+Python leaves out by default (:mod:`geosuite.adapters.sicar.geoserver`), and
+every other host keeps the defaults.
+
 Example:
     >>> from geosuite.adapters.http import HttpClient
     >>> with HttpClient(timeout_s=10) as http:  # doctest: +SKIP
@@ -114,7 +119,7 @@ def _retry_after_seconds(response: httpx.Response, now: datetime | None = None) 
 class HttpClient:
     """Synchronous HTTP client with timeouts, retries and ``DataSourceError`` on failure."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - one argument per setting of the client
         self,
         *,
         timeout_s: float = 30.0,
@@ -122,6 +127,7 @@ class HttpClient:
         transport: httpx.BaseTransport | None = None,
         sleep: Callable[[float], None] = time.sleep,
         user_agent: str = USER_AGENT,
+        mounts: Mapping[str, httpx.BaseTransport] | None = None,
     ) -> None:
         """Open a connection pool.
 
@@ -132,6 +138,8 @@ class HttpClient:
             transport: Custom httpx transport. Only tests should need it.
             sleep: Function used to wait between attempts (tests pass a recorder).
             user_agent: ``User-Agent`` header; identifies the project to data providers.
+            mounts: Transports for some origins only (``"https://host"`` -> transport);
+                the others use ``transport`` or the default.
         """
         self._retry = retry if retry is not None else RetryPolicy()
         self._sleep = sleep
@@ -140,6 +148,7 @@ class HttpClient:
             timeout=httpx.Timeout(timeout_s, connect=min(timeout_s, MAX_CONNECT_TIMEOUT_S)),
             follow_redirects=True,
             transport=transport,
+            mounts=dict(mounts) if mounts else None,
         )
 
     @property

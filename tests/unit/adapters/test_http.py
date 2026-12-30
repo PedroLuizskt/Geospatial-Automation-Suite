@@ -176,3 +176,22 @@ def test_invalid_json_is_a_data_source_error(sleeps: SleepRecorder) -> None:
 def test_retry_policy_is_exposed(sleeps: SleepRecorder) -> None:
     with _client(sleeps, retries=5) as http:
         assert http.retry.retries == 5
+
+
+# --- transports per origin ----------------------------------------------------
+def test_a_mounted_transport_serves_only_its_origin(sleeps: SleepRecorder) -> None:
+    def special(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"mounted:" + request.url.path.encode())
+
+    def default(request: httpx.Request) -> httpx.Response:
+        del request
+        return httpx.Response(200, content=b"default")
+
+    with HttpClient(
+        retry=RetryPolicy(retries=0),
+        sleep=sleeps,
+        transport=httpx.MockTransport(default),
+        mounts={"https://special.example.test": httpx.MockTransport(special)},
+    ) as http:
+        assert http.get_bytes("https://special.example.test/ows") == b"mounted:/ows"
+        assert http.get_bytes(URL) == b"default"
