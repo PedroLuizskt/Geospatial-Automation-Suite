@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import faulthandler
 import logging
+import re
 import runpy
 import sys
 from collections.abc import Iterator
@@ -17,6 +18,7 @@ import geosuite
 from geosuite import cli
 
 runner = CliRunner()
+ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 
 @pytest.fixture(autouse=True)
@@ -65,8 +67,10 @@ def test_cli_help_lists_the_commands() -> None:
     assert "info" in result.stdout
     assert "aoi" in result.stdout
     assert "report" in result.stdout
-    commands = [line.split()[1] for line in result.stdout.splitlines() if line.startswith("│ ")]
-    assert {"dossier", "cache", "doctor"} <= set(commands)
+    # CI forces colors (FORCE_COLOR=1): every line of the help then starts with an ANSI code
+    lines = ANSI.sub("", result.stdout).splitlines()
+    commands = [line.split()[1] for line in lines if line.startswith("│ ")]
+    assert {"info", "aoi", "report", "dossier", "cache", "doctor"} <= set(commands)
     assert "relatorio" not in commands  # Portuguese aliases work but stay out of the list
     assert "dossie" not in commands
 
