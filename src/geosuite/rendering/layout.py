@@ -135,6 +135,19 @@ class MapFrame:
 
 
 @dataclass(frozen=True, slots=True)
+class MapWindow:
+    """Where the main map lands, known before anything is drawn.
+
+    Attributes:
+        extent: ``(xmin, xmax, ymin, ymax)`` the map shows, in map units.
+        size_in: Width and height of the map frame on paper, in inches.
+    """
+
+    extent: Extent
+    size_in: tuple[float, float]
+
+
+@dataclass(frozen=True, slots=True)
 class SidePanel:
     """A panel of the side column and its share of any spare height."""
 
@@ -219,10 +232,9 @@ class MapSheet:
         Raises:
             ValueError: If there is nothing to frame in the main map.
         """
-        if not main.outlines:
-            raise ValueError("The main map needs at least one outline to frame")
+        window = self.window(main)
         figure, page, boxes = self.new_page()
-        frame = self._draw_main_map(figure, boxes.map_axes, main)
+        frame = self._draw_main_map(figure, boxes.map_axes, main, window.extent)
         scale, heights = self.draw_column(figure, page, panels(frame))
         return RenderedSheet(figure=figure, frame=frame, font_scale=scale, panel_heights_in=heights)
 
@@ -240,6 +252,28 @@ class MapSheet:
         page.set_ylim(0, 1)
         draw_frame(figure, page, boxes.map_panel, self.style)
         return figure, page, boxes
+
+    def window(self, main: MainMap) -> MapWindow:
+        """The extent and printed size of the main map of ``main``, without drawing it.
+
+        The frame depends only on the outlines, the padding and the paper, so a
+        workflow can request the data of a map layer (Earth Engine pixels) for
+        exactly the grid the drawing will ask for, before the drawing starts.
+
+        Raises:
+            ValueError: If there is nothing to frame in the main map.
+        """
+        if not main.outlines:
+            raise ValueError("The main map needs at least one outline to frame")
+        box = self.boxes().map_axes
+        bounds = (
+            min(g.bounds[0] for g in main.outlines),
+            min(g.bounds[1] for g in main.outlines),
+            max(g.bounds[2] for g in main.outlines),
+            max(g.bounds[3] for g in main.outlines),
+        )
+        extent = fit_extent(bounds, box.width / box.height, main.pad_fraction)
+        return MapWindow(extent=extent, size_in=(box.width, box.height))
 
     def add_axes(self, figure: Figure, box: PanelBox) -> Axes:
         """Add an axes covering ``box`` (inches) to a page of this sheet."""
@@ -273,20 +307,15 @@ class MapSheet:
             )
         )
 
-    def _draw_main_map(self, figure: Figure, box: PanelBox, main: MainMap) -> MapFrame:
+    def _draw_main_map(
+        self, figure: Figure, box: PanelBox, main: MainMap, extent: Extent
+    ) -> MapFrame:
         style, lang = self.style, self.lang
         ax = self._axes(figure, box)
         ax.set_facecolor(style.map_background)
         for spine in ax.spines.values():
             spine.set_linewidth(style.frame_width)
             spine.set_zorder(30)
-        bounds = (
-            min(g.bounds[0] for g in main.outlines),
-            min(g.bounds[1] for g in main.outlines),
-            max(g.bounds[2] for g in main.outlines),
-            max(g.bounds[3] for g in main.outlines),
-        )
-        extent = fit_extent(bounds, box.width / box.height, main.pad_fraction)
         xmin, xmax, ymin, ymax = extent
         ax.set_xlim(xmin, xmax)
         ax.set_ylim(ymin, ymax)
