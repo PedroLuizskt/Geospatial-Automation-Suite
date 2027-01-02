@@ -362,6 +362,105 @@ _LABELS: Final[dict[str, tuple[str, str]]] = {
         "Every property is listed in the CSV and the GeoPackage next to the PDF (v1 printed "
         "25 properties per page).",
     ),
+    # integrated dossier
+    "dossier_title": ("DOSSIÊ TERRITORIAL", "TERRITORIAL DOSSIER"),
+    "dossier_product": ("Dossiê territorial", "Territorial dossier"),
+    "dossier_contents": ("SUMÁRIO", "CONTENTS"),
+    "dossier_contents_page": ("Sumário", "Contents"),
+    "dossier_column_pages": ("Págs.", "Pages"),
+    "dossier_column_theme": ("Tema", "Theme"),
+    "dossier_column_source": ("Fonte", "Source"),
+    "dossier_column_highlight": ("Destaque", "Highlight"),
+    "dossier_contents_note": (
+        "Páginas do PDF, contadas a partir deste sumário.",
+        "Pages of the PDF, counted from these contents.",
+    ),
+    "dossier_contents_overflow": (
+        "O sumário continua no JSON do dossiê.",
+        "The contents go on in the JSON of the dossier.",
+    ),
+    "dossier_summary": ("QUADRO DO DOSSIÊ", "DOSSIER SUMMARY"),
+    "dossier_themes": ("Temas", "Themes"),
+    "dossier_themes_count": ("{done} de {asked}", "{done} of {asked}"),
+    "dossier_pages": ("Páginas", "Pages"),
+    "dossier_paper": ("Papel", "Paper"),
+    "dossier_notes": ("OBSERVAÇÕES", "NOTES"),
+    "dossier_note_sources": (
+        "Fontes, escalas e datas de cada tema estão no carimbo das suas páginas.",
+        "Sources, scales and dates of each theme are in the stamp of its pages.",
+    ),
+    "dossier_note_missing": (
+        "{count} tema(s) pedido(s) não entrou(aram): o motivo está no sumário.",
+        "{count} theme(s) asked for are left out: the reason is in the contents.",
+    ),
+    "dossier_note_data": (
+        "Os dados de cada tema (JSON, CSV, GeoPackage) estão na pasta {folder}.",
+        "The data of each theme (JSON, CSV, GeoPackage) is in the folder {folder}.",
+    ),
+    "dossier_left_out": ("—", "—"),
+    "dossier_failed": ("não gerado: {reason}", "not made: {reason}"),
+    "dossier_not_for_vector": (
+        "não se aplica: lido para municípios, estados e imóveis do CAR",
+        "does not apply: read for municipalities, states and CAR properties",
+    ),
+    "dossier_not_for_car": (
+        "não se aplica: feito para municípios e imóveis do CAR",
+        "does not apply: made for municipalities and CAR properties",
+    ),
+    "dossier_page_map": ("Mapa", "Map"),
+    "dossier_page_summary": ("Resumo", "Summary"),
+    "dossier_section_location": ("Localização", "Location"),
+    "dossier_section_land_cover": ("Uso e cobertura da terra", "Land use and land cover"),
+    "dossier_section_slope": ("Declividade", "Slope"),
+    "dossier_section_soil_texture": ("Textura do solo", "Soil texture"),
+    "dossier_section_soil_carbon": ("Carbono orgânico do solo", "Soil organic carbon"),
+    "dossier_section_precipitation": ("Precipitação", "Precipitation"),
+    "dossier_section_surface_temperature": (
+        "Temperatura de superfície",
+        "Land surface temperature",
+    ),
+    "dossier_section_ndvi": ("NDVI", "NDVI"),
+    "dossier_section_evi": ("EVI", "EVI"),
+    "dossier_section_forest_type": ("Tipologia florestal", "Forest type"),
+    "dossier_section_tree_proximate_people": (
+        "Pessoas próximas a árvores",
+        "People near trees",
+    ),
+    "dossier_section_soils": ("Solos", "Soils"),
+    "dossier_section_geomorphology": ("Geomorfologia", "Geomorphology"),
+    "dossier_section_vegetation": ("Vegetação", "Vegetation"),
+    "dossier_section_biomes": ("Biomas", "Biomes"),
+    "dossier_section_hydrography": ("Hidrografia", "Hydrography"),
+    "dossier_section_car_municipality": ("CAR do município", "CAR of the municipality"),
+    "dossier_section_car_property": ("CAR do imóvel", "CAR of the property"),
+    "dossier_fact_location": (
+        "{area} km² e {perimeter} km de perímetro",
+        "{area} km² and {perimeter} km of perimeter",
+    ),
+    "dossier_fact_native": (
+        "vegetação nativa em {share} da área mapeada em {year}",
+        "native vegetation on {share} of the mapped area in {year}",
+    ),
+    "dossier_fact_dominant": ("predomina {name} ({share})", "mostly {name} ({share})"),
+    "dossier_fact_mean": ("média de {value} {unit}", "mean of {value} {unit}"),
+    "dossier_fact_total": ("{name}: {value} {unit}", "{name}: {value} {unit}"),
+    "dossier_fact_drainage": (
+        "{length} km de rede, {density} km/km², {springs} nascentes",
+        "{length} km of network, {density} km/km², {springs} springs",
+    ),
+    "dossier_fact_car_municipality": (
+        "{count} imóveis; os ativos cobrem {share} do município",
+        "{count} properties; active ones cover {share} of the municipality",
+    ),
+    "dossier_fact_car_property": (
+        "Reserva Legal: {status} de {balance} ha",
+        "Legal Reserve: {status} of {balance} ha",
+    ),
+    "dossier_fact_car_compliant": (
+        "Reserva Legal: atende ao mínimo",
+        "Legal Reserve: meets the minimum",
+    ),
+    "dossier_fact_none": ("sem dados na unidade", "no data in the unit"),
 }
 
 _HEMISPHERES: Final[dict[Language, tuple[str, str, str, str]]] = {
