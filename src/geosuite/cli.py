@@ -20,6 +20,13 @@ Commands:
             and ``report car property`` / ``report car municipality`` the CAR
             characterization of a property from its code and the CAR dossier
             of a municipality.
+    dossier The integrated dossier: every theme of each unit of a job file
+            (TOML) in one PDF with contents and bookmarks, the data of each
+            theme beside it (``geosuite dossier examples/jobs/...toml``).
+    cache   What the local cache holds (``cache info``) and removing part of
+            it (``cache clear``).
+    doctor  A diagnosis of Python, PROJ, GDAL, the settings, the cache, Earth
+            Engine and every web service, with what to do about each problem.
 
 Data (summaries) goes to stdout and log lines ([INFO], [OK], [AVISO], [ERRO])
 to stderr, so ``geosuite aoi ... > summary.txt`` keeps only the data.
@@ -27,11 +34,14 @@ to stderr, so ``geosuite aoi ... > summary.txt`` keeps only the data.
 
 from __future__ import annotations
 
+import contextlib
+import faulthandler
 import importlib.util
 import platform
 import sys
 from collections.abc import Callable, Sequence
-from datetime import date
+from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, NamedTuple
@@ -41,7 +51,10 @@ import typer
 from pyproj.database import get_database_metadata
 
 from geosuite import __version__
+from geosuite.adapters.cache_inventory import prune, usage
+from geosuite.adapters.http import HttpClient, RetryPolicy
 from geosuite.adapters.ibge.malhas import MeshQuality
+from geosuite.adapters.sicar.geoserver import sicar_mounts
 from geosuite.config import load_settings
 from geosuite.core.crs import crs_label
 from geosuite.domain.aoi import AOI
@@ -58,7 +71,7 @@ from geosuite.domain.periods import Period
 from geosuite.domain.themes.base import Theme, text
 from geosuite.domain.vector_themes.base import VectorTheme
 from geosuite.domain.vector_themes.drainage import DrainageNetwork, DrainageTheme
-from geosuite.exceptions import ExportError, GeoSuiteError
+from geosuite.exceptions import ConfigurationError, ExportError, GeoSuiteError
 from geosuite.log import configure_logging, get_logger
 from geosuite.ports import CachePolicy
 from geosuite.rendering.basemaps import Basemap
@@ -75,6 +88,16 @@ from geosuite.workflows.car import (
     open_car_service,
 )
 from geosuite.workflows.car import default_pdf_path as car_pdf_path
+from geosuite.workflows.doctor import Status, format_check, run_doctor
+from geosuite.workflows.dossier import (
+    DossierOptions,
+    JobOutcome,
+    SectionStatus,
+    open_dossier_service,
+    run_job,
+)
+from geosuite.workflows.jobs import MAX_WORKERS, describe_plan, load_job, plan_job
+from geosuite.workflows.land_cover import FILE_SUFFIX as LAND_COVER_SUFFIX
 from geosuite.workflows.land_cover import (
     LandCoverReport,
     LandCoverReportOptions,
@@ -82,6 +105,7 @@ from geosuite.workflows.land_cover import (
     export_land_cover,
     open_land_cover_service,
 )
+from geosuite.workflows.location_map import FILE_SUFFIX as LOCATION_SUFFIX
 from geosuite.workflows.location_map import (
     LocationMap,
     LocationMapOptions,
@@ -451,7 +475,6 @@ LangOption = Annotated[
     Language, typer.Option("--lang", help="Language of the map: pt (default) or en.")
 ]
 OUTPUT_DIR = Path("outputs")
-_FILE_SUFFIX = {Language.PT_BR: "localizacao", Language.EN: "location"}
 
 
 class LocationRequest(NamedTuple):
@@ -471,7 +494,7 @@ class LocationRequest(NamedTuple):
 
 def default_pdf_path(slug: str, lang: Language) -> Path:
     """Return ``outputs/<slug>_localizacao.pdf`` (``_location.pdf`` in English)."""
-    return OUTPUT_DIR / f"{slug}_{_FILE_SUFFIX[lang]}.pdf"
+    return OUTPUT_DIR / f"{slug}_{LOCATION_SUFFIX[lang]}.pdf"
 
 
 def _location_summary(result: LocationMap, files: list[Path]) -> list[str]:
@@ -648,7 +671,6 @@ ResultJsonOption = Annotated[
 CsvOption = Annotated[
     bool, typer.Option("--csv/--no-csv", help="Also write the area per class and year as CSV.")
 ]
-_LAND_COVER_SUFFIX = {Language.PT_BR: "uso_solo", Language.EN: "land_cover"}
 
 
 class LandCoverRequest(NamedTuple):
@@ -671,7 +693,7 @@ class LandCoverRequest(NamedTuple):
 
 def land_cover_pdf_path(slug: str, lang: Language) -> Path:
     """Return ``outputs/<slug>_uso_solo.pdf`` (``_land_cover.pdf`` in English)."""
-    return OUTPUT_DIR / f"{slug}_{_LAND_COVER_SUFFIX[lang]}.pdf"
+    return OUTPUT_DIR / f"{slug}_{LAND_COVER_SUFFIX[lang]}.pdf"
 
 
 def _land_cover_summary(report: LandCoverReport, files: list[Path]) -> list[str]:
@@ -1669,6 +1691,285 @@ car_app.command("imovel", hidden=True)(car_property)
 car_app.command("municipio", hidden=True)(car_municipality)
 
 
+# ---------------------------------------------------------------------------
+# geosuite dossier: every theme of each unit of a job, in one PDF
+# ---------------------------------------------------------------------------
+INCOMPLETE_EXIT = 1
+"""Exit code of a job that wrote its dossiers with themes or units missing."""
+
+
+def _dossier_lines(outcome: JobOutcome) -> list[str]:
+    lines: list[str] = []
+    for dossier in outcome.dossiers:
+        manifest = dossier.manifest
+        unit = manifest.unit
+        done = manifest.count(SectionStatus.DONE)
+        asked = done + manifest.count(SectionStatus.FAILED)
+        lines += [
+            f"unit       {unit.label} ({unit.kind}, code {unit.code})",
+            f"dossier    {dossier.pdf} ({manifest.pages} pages, {done} of {asked} themes)",
+            f"manifest   {dossier.manifest_path}",
+        ]
+        if dossier.files:
+            lines.append(f"data       {dossier.pdf.with_suffix('')} ({len(dossier.files)} files)")
+        lines += [
+            f"missing    {section.key}: {section.reason}"
+            for section in manifest.sections
+            if section.status is SectionStatus.FAILED
+        ]
+    lines += [f"failed     {unit.describe()}: {reason}" for unit, reason in outcome.failures]
+    return lines
+
+
+@app.command()
+def dossier(  # noqa: PLR0913, PLR0917 - one parameter per CLI option
+    job: Annotated[
+        Path,
+        typer.Argument(
+            help="Job file (TOML): the units, the themes and the output.",
+            exists=True,
+            dir_okay=False,
+        ),
+    ],
+    check: Annotated[
+        bool, typer.Option("--check", help="Check the job and print the plan; download nothing.")
+    ] = False,
+    workers: Annotated[
+        int | None,
+        typer.Option(
+            "--workers",
+            "-w",
+            min=1,
+            max=MAX_WORKERS,
+            help="Themes measured at the same time (default: [run] workers of the job).",
+        ),
+    ] = None,
+    strict: Annotated[
+        bool | None,
+        typer.Option(
+            "--strict/--no-strict",
+            help="Stop at the first theme that fails (default: [run] strict of the job).",
+        ),
+    ] = None,
+    output_dir: Annotated[
+        Path | None,
+        typer.Option(
+            "--output-dir",
+            "-o",
+            file_okay=False,
+            help="Folder of the dossiers (default: [output] folder of the job).",
+        ),
+    ] = None,
+    refresh: RefreshOption = False,
+    offline: OfflineOption = False,
+) -> None:
+    """Integrated dossier: every theme of each unit of a job in one PDF (alias: dossie).
+
+    The themes are measured at the same time and drawn one by one; the PDF opens
+    with a contents page and has a bookmark per theme, and the JSON, CSV and
+    GeoPackage of each theme go to a folder beside it. A theme whose source fails
+    is left out with its reason (the exit code is then 1); --strict stops instead.
+    """
+    policy = cache_policy(refresh=refresh, offline=offline)
+    settings = load_settings()
+    configure_logging(settings.log_level)
+    spec = load_job(job)
+    try:
+        plans = plan_job(spec)
+    except ConfigurationError as exc:
+        raise ConfigurationError(f"{job}: {exc}") from None
+    options = DossierOptions.of(spec, settings)
+    options = replace(
+        options,
+        folder=output_dir or options.folder,
+        workers=workers or options.workers,
+        strict=options.strict if strict is None else strict,
+    )
+    if check:
+        for line in [*describe_plan(plans), f"output     {options.folder}"]:
+            typer.echo(line)
+        return
+    with open_dossier_service(settings, policy=policy, quality=spec.run.quality) as service:
+        outcome = run_job(service, plans, options)
+    for line in _dossier_lines(outcome):
+        typer.echo(line)
+    if not outcome.complete:
+        log.warning("The job finished with themes or units missing (see 'missing' and 'failed')")
+        raise typer.Exit(code=INCOMPLETE_EXIT)
+
+
+app.command("dossie", hidden=True)(dossier)
+
+
+# ---------------------------------------------------------------------------
+# geosuite cache: what the cache holds, and removing part of it
+# ---------------------------------------------------------------------------
+cache_app = typer.Typer(
+    help="The local cache of downloads and Earth Engine results: what it holds and cleaning it.",
+    no_args_is_help=True,
+)
+app.add_typer(cache_app, name="cache")
+_BYTE_UNITS = ("B", "KiB", "MiB", "GiB", "TiB")
+BYTES_PER_UNIT = 1024
+
+
+def size_text(size: float) -> str:
+    """Bytes as B, KiB, MiB, GiB or TiB.
+
+    Example:
+        >>> size_text(3_500_000)
+        '3.3 MiB'
+    """
+    for unit in _BYTE_UNITS[:-1]:
+        if size < BYTES_PER_UNIT:
+            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+        size /= BYTES_PER_UNIT
+    return f"{size:.1f} {_BYTE_UNITS[-1]}"
+
+
+def _dates(oldest: datetime | None, newest: datetime | None) -> str:
+    if oldest is None or newest is None:
+        return ""
+    first, last = f"{oldest:%Y-%m-%d}", f"{newest:%Y-%m-%d}"
+    return first if first == last else f"{first} to {last}"
+
+
+@cache_app.command("info")
+def cache_info() -> None:
+    """What the cache holds: entries, size and download dates of each source."""
+    settings = load_settings()
+    found = usage(settings.cache_dir)
+    ttl = f"{settings.cache_ttl_days:g} days" if settings.cache_ttl else "never expires"
+    typer.echo(f"cache dir  {settings.cache_dir}")
+    typer.echo(f"cache ttl  {ttl} (Earth Engine results and feature pages never expire)")
+    for item in found.namespaces:
+        dates = _dates(item.oldest, item.newest)
+        typer.echo(
+            f"{item.namespace:<28} {item.entries:>8,} {size_text(item.size):>10}  {dates}".rstrip()
+        )
+    typer.echo(f"{'tiles (basemaps)':<28} {found.tile_files:>8,} {size_text(found.tile_size):>10}")
+    typer.echo(f"{'total':<28} {found.entries:>8,} {size_text(found.size):>10}")
+
+
+@cache_app.command("clear")
+def cache_clear(
+    namespace: Annotated[
+        str | None,
+        typer.Option(
+            "--namespace",
+            "-n",
+            help="Only this source and the ones under it: ibge, earthengine/pixels, sicar...",
+        ),
+    ] = None,
+    older_than: Annotated[
+        float | None,
+        typer.Option("--older-than", min=0, help="Only entries downloaded more than N days ago."),
+    ] = None,
+    tiles: Annotated[bool, typer.Option("--tiles", help="Also remove the basemap tiles.")] = False,
+    everything: Annotated[
+        bool, typer.Option("--all", help="Remove every entry and every tile.")
+    ] = False,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Do not ask for confirmation.")] = False,
+) -> None:
+    """Remove cache entries by source, by age, the tiles, or everything.
+
+    The next report downloads again what it needs; Earth Engine results cost
+    quota to compute again.
+    """
+    if everything and (namespace or older_than is not None):
+        raise typer.BadParameter("--all removes everything: leave out --namespace and --older-than")
+    if not (everything or tiles or namespace or older_than is not None):
+        raise typer.BadParameter(
+            "choose what to remove: --namespace, --older-than, --tiles or --all"
+        )
+    settings = load_settings()
+    configure_logging(settings.log_level)
+    root = settings.cache_dir
+    chosen = []
+    if everything:
+        chosen.append("every entry and every tile")
+    else:
+        if namespace or older_than is not None:
+            source = f"of {namespace}" if namespace else "of every source"
+            age = (
+                f", downloaded more than {older_than:g} days ago" if older_than is not None else ""
+            )
+            chosen.append(f"the entries {source}{age}")
+        if tiles:
+            chosen.append("the basemap tiles")
+    what = " and ".join(chosen)
+    if not yes:
+        typer.confirm(f"Remove {what} from {root}?", abort=True)
+    before = datetime.now(UTC) - timedelta(days=older_than) if older_than is not None else None
+    pruned = prune(
+        root,
+        namespace=namespace,
+        before=before,
+        entries=everything or namespace is not None or older_than is not None,
+        tiles=tiles or everything,
+    )
+    log.success("Removed %s from %s", what, root)
+    typer.echo(
+        f"removed    {pruned.entries:,} entr(ies), {pruned.tile_files:,} tile file(s), "
+        f"{size_text(pruned.size)}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# geosuite doctor: everything a report depends on
+# ---------------------------------------------------------------------------
+DOCTOR_TIMEOUT_S = 20.0
+
+
+@app.command()
+def doctor(
+    offline: Annotated[
+        bool, typer.Option("--offline", help="Skip the web services (local checks only).")
+    ] = False,
+    ee: Annotated[
+        bool, typer.Option("--ee", help="Start an Earth Engine session and make one request.")
+    ] = False,
+) -> None:
+    """Check Python, PROJ, GDAL, the settings, the cache, Earth Engine and the web services.
+
+    Each line is [OK], [AVISO] or [ERRO], with what to do under it. The exit code
+    is 1 when a check fails ([ERRO]); warnings do not change it.
+    """
+    settings = load_settings()
+    configure_logging("ERROR")  # the checks report failures themselves
+    if offline:
+        checks = run_doctor(settings, connect_ee=ee)
+    else:
+        retry = RetryPolicy(retries=0)
+        timeout = min(settings.http_timeout, DOCTOR_TIMEOUT_S)
+        with HttpClient(timeout_s=timeout, retry=retry, mounts=sicar_mounts()) as http:
+            checks = run_doctor(settings, http=http, connect_ee=ee)
+    for check in checks:
+        for line in format_check(check):
+            typer.echo(line)
+    errors = sum(1 for check in checks if check.status is Status.ERROR)
+    warnings = sum(1 for check in checks if check.status is Status.WARNING)
+    typer.echo(
+        f"summary    {len(checks) - errors - warnings} ok, {warnings} warning(s), {errors} error(s)"
+    )
+    if errors:
+        raise typer.Exit(code=1)
+
+
+def report_native_crashes() -> None:
+    """Print the Python stack of every thread if a C extension crashes the process.
+
+    A crash inside GEOS, GDAL or PROJ ends the process with no traceback (exit
+    code -1073741819 on Windows, a segmentation fault elsewhere); with the
+    fault handler on, stderr shows where each thread was.
+    """
+    if faulthandler.is_enabled():
+        return
+    # No file descriptor behind stderr (pythonw, some IDE consoles): nothing to write to
+    with contextlib.suppress(OSError, RuntimeError, ValueError):
+        faulthandler.enable()
+
+
 def run(argv: Sequence[str] | None = None) -> None:
     """Console entry point: run the CLI and map domain errors to exit codes.
 
@@ -1678,6 +1979,7 @@ def run(argv: Sequence[str] | None = None) -> None:
     Raises:
         SystemExit: Always, with 0 on success or the error's exit code.
     """
+    report_native_crashes()
     configure_logging("INFO")
     try:
         app(args=None if argv is None else list(argv), prog_name="geosuite")

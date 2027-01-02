@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import faulthandler
 import logging
 import runpy
 import sys
@@ -65,7 +66,9 @@ def test_cli_help_lists_the_commands() -> None:
     assert "aoi" in result.stdout
     assert "report" in result.stdout
     commands = [line.split()[1] for line in result.stdout.splitlines() if line.startswith("│ ")]
+    assert {"dossier", "cache", "doctor"} <= set(commands)
     assert "relatorio" not in commands  # Portuguese aliases work but stay out of the list
+    assert "dossie" not in commands
 
 
 def test_cli_without_arguments_shows_help() -> None:
@@ -141,3 +144,23 @@ def test_python_dash_m_entry_point(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(SystemExit) as excinfo:
         runpy.run_module("geosuite", run_name="__main__")
     assert excinfo.value.code == 0
+
+
+def test_run_turns_on_the_fault_handler(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(faulthandler, "is_enabled", lambda: False)
+    monkeypatch.setattr(faulthandler, "enable", lambda: calls.append("enable"))
+    cli.report_native_crashes()
+    assert calls == ["enable"]
+
+
+def test_fault_handler_left_as_it_is(monkeypatch: pytest.MonkeyPatch) -> None:
+    def no_descriptor() -> None:
+        raise RuntimeError("sys.stderr is None")
+
+    monkeypatch.setattr(faulthandler, "is_enabled", lambda: False)
+    monkeypatch.setattr(faulthandler, "enable", no_descriptor)
+    cli.report_native_crashes()  # a console without stderr still runs the CLI
+    monkeypatch.setattr(faulthandler, "is_enabled", lambda: True)
+    monkeypatch.setattr(faulthandler, "enable", lambda: pytest.fail("enabled twice"))
+    cli.report_native_crashes()  # pytest already turned it on
