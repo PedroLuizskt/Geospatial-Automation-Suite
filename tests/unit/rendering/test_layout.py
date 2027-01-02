@@ -3,7 +3,7 @@ from __future__ import annotations
 import io
 import logging
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import pytest
 from matplotlib.axes import Axes
@@ -152,6 +152,24 @@ class TestRender:
         assert 0 < frame.north_angle_deg < 1
         assert rendered.font_scale == 1.0
         assert rendered.panel_heights_in == ()
+
+    @pytest.mark.parametrize("paper", [PaperSize.A4, PaperSize.A3, PaperSize.IEF_TR])
+    def test_window_is_the_frame_drawn_later(self, paper: PaperSize) -> None:
+        sheet = MapSheet(paper)
+        main = MainMap(UTM_23S, (OUTLINE, box(700_000, 7_560_000, 710_000, 7_570_000)))
+        window = sheet.window(main)
+        rendered = sheet.render(replace(main, basemap=Basemap.NONE), no_panels)
+        assert window.extent == rendered.frame.extent
+        assert window.size_in == rendered.frame.printed_size_in
+        xmin, xmax, ymin, ymax = window.extent
+        assert xmin < 650_000
+        assert xmax > 710_000
+        assert ymin < 7_560_000
+        assert ymax > 7_600_000
+
+    def test_window_needs_something_to_frame(self) -> None:
+        with pytest.raises(ValueError, match="at least one outline"):
+            MapSheet().window(MainMap(UTM_23S, ()))
 
     def test_panels_receive_the_frame_and_fill_the_column(self) -> None:
         seen: list[MapFrame] = []
