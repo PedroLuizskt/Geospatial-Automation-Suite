@@ -14,12 +14,15 @@ Two kinds of credentials:
 
 ``ee`` is imported only when the session starts, so ``geosuite`` installs and
 runs without the optional dependency until an Earth Engine analysis is asked for.
+The start is guarded by a lock: themes measured at the same time
+(:mod:`geosuite.workflows.concurrency`) share one session and initialize it once.
 """
 
 from __future__ import annotations
 
 import importlib
 import json
+import threading
 from pathlib import Path
 from typing import Any, Final
 
@@ -91,6 +94,7 @@ class EarthEngineSession:
         self._key = service_account_key
         self._module = module
         self._ready = False
+        self._lock = threading.Lock()
 
     @property
     def project(self) -> str | None:
@@ -112,6 +116,11 @@ class EarthEngineSession:
         """
         if self._ready:
             return
+        with self._lock:
+            if not self._ready:  # another thread may have started it while this one waited
+                self._start()
+
+    def _start(self) -> None:
         ee = self._module if self._module is not None else import_earthengine()
         credentials: Any = None
         if self._key is not None:
