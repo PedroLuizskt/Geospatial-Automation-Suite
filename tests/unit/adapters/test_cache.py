@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
-from geosuite.adapters.cache import DiskCache, _human_size
+from geosuite.adapters.cache import REPLACE_ATTEMPTS, REPLACE_WAIT_S, DiskCache, _human_size
 from geosuite.exceptions import DataSourceError
 from geosuite.ports import CacheKey, CachePolicy
 
@@ -215,6 +218,61 @@ def test_interrupted_write_leaves_no_temporary_file(
     with pytest.raises(OSError, match="disk full"):
         cache.put(KEY, b"data")
     assert list(cache.path_for(KEY).parent.glob(".tmp-*")) == []
+
+
+def test_a_busy_file_is_replaced_once_it_is_free(
+    cache: DiskCache, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    replace = Path.replace
+    refusals = [PermissionError("in use"), PermissionError("in use")]
+    waits: list[float] = []
+
+    def busy(self: Path, target: Path) -> Path:
+        if refusals:
+            raise refusals.pop()
+        return replace(self, target)
+
+    monkeypatch.setattr(Path, "replace", busy)
+    monkeypatch.setattr(time, "sleep", waits.append)
+    cache.put(KEY, b"data")
+    assert cache.get(KEY) is not None
+    assert waits == [REPLACE_WAIT_S, 2 * REPLACE_WAIT_S]
+
+
+def test_a_file_that_stays_busy_gives_up(cache: DiskCache, monkeypatch: pytest.MonkeyPatch) -> None:
+    attempts: list[Path] = []
+
+    def busy(_self: Path, target: Path) -> Path:
+        attempts.append(target)
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(Path, "replace", busy)
+    monkeypatch.setattr(time, "sleep", lambda _seconds: None)
+    with pytest.raises(PermissionError, match="in use"):
+        cache.put(KEY, b"data")
+    assert len(attempts) == REPLACE_ATTEMPTS
+    assert list(cache.path_for(KEY).parent.glob(".tmp-*")) == []
+
+
+def test_threads_asking_for_one_entry_download_it_once(tmp_path: Path) -> None:
+    first = DiskCache(tmp_path / "cache", ttl=None)
+    second = DiskCache(tmp_path / "cache", ttl=timedelta(days=1))
+    started = threading.Barrier(4)
+    calls: list[int] = []
+
+    def slow() -> bytes:
+        calls.append(1)
+        time.sleep(0.05)
+        return b"payload"
+
+    def ask(cache: DiskCache) -> bool:
+        started.wait()
+        return cache.fetch(KEY, slow).from_cache
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        hits = list(pool.map(ask, [first, second, first, second]))
+    assert calls == [1]
+    assert sorted(hits) == [False, True, True, True]
 
 
 def test_downloads_are_logged_with_their_size(

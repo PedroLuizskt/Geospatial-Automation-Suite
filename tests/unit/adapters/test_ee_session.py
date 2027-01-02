@@ -3,7 +3,10 @@ from __future__ import annotations
 import json
 import logging
 import sys
+import threading
+import time
 import types
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -154,3 +157,25 @@ def test_the_module_is_imported_when_not_given(monkeypatch: pytest.MonkeyPatch) 
     ee = FakeEe()
     monkeypatch.setattr(session_module, "import_earthengine", lambda: ee)
     assert EarthEngineSession("demo-project").module() is ee
+
+
+def test_threads_share_one_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    ee = FakeEe()
+    started = threading.Barrier(4)
+    original = ee.Initialize
+
+    def slow(*args: Any, **kwargs: Any) -> None:
+        time.sleep(0.05)
+        original(*args, **kwargs)
+
+    monkeypatch.setattr(ee, "Initialize", slow)
+    session = EarthEngineSession("demo-project", module=ee)
+
+    def start() -> Any:
+        started.wait()
+        return session.module()
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        modules = list(pool.map(lambda _: start(), range(4)))
+    assert modules == [ee] * 4
+    assert len(ee.initialized) == 1

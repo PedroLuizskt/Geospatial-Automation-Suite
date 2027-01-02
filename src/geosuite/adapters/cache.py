@@ -10,6 +10,11 @@ request always lands on the same file and different requests never collide.
 Writes go to a temporary file first and are moved into place, so an interrupted
 run never leaves a half-written entry; a payload whose SHA-256 no longer matches
 its metadata is treated as missing and downloaded again.
+
+Threads that ask for the same entry at once (themes of a dossier measured in
+parallel that share a source) wait for the first one: the payload is
+downloaded once and the others read it from the cache. On Windows a file being
+read cannot be replaced, so a write that finds the entry open retries briefly.
 """
 
 from __future__ import annotations
@@ -18,6 +23,8 @@ import hashlib
 import json
 import os
 import tempfile
+import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -32,6 +39,18 @@ log = get_logger(__name__)
 
 META_SUFFIX = ".meta.json"
 BYTES_PER_KIB = 1024
+REPLACE_ATTEMPTS = 5
+REPLACE_WAIT_S = 0.05
+"""First wait before replacing a file again; it grows with each attempt."""
+
+_ENTRY_LOCKS: dict[Path, threading.RLock] = {}
+_REGISTRY = threading.Lock()
+
+
+def _entry_lock(path: Path) -> threading.RLock:
+    """The lock of one cache entry, shared by every :class:`DiskCache` of the process."""
+    with _REGISTRY:
+        return _ENTRY_LOCKS.setdefault(path, threading.RLock())
 
 
 def _utc_now() -> datetime:
@@ -54,10 +73,22 @@ def _atomic_write(path: Path, data: bytes) -> None:
     try:
         with os.fdopen(handle, "wb") as stream:
             stream.write(data)
-        Path(temporary).replace(path)
+        _replace(Path(temporary), path)
     except BaseException:
         Path(temporary).unlink(missing_ok=True)
         raise
+
+
+def _replace(source: Path, target: Path) -> None:
+    """Move ``source`` onto ``target``, retrying while Windows holds ``target`` open."""
+    for attempt in range(1, REPLACE_ATTEMPTS):
+        try:
+            source.replace(target)
+        except PermissionError:
+            time.sleep(REPLACE_WAIT_S * attempt)
+        else:
+            return
+    source.replace(target)  # the last attempt: a refusal now is final
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,7 +184,12 @@ class DiskCache:
             DataSourceError: Offline with no entry, or the download failed and no
                 copy exists (with ``REFRESH``, even if a copy exists).
         """
-        name = label or key.namespace
+        with _entry_lock(self.path_for(key)):
+            return self._fetch(key, loader, policy, label or key.namespace)
+
+    def _fetch(
+        self, key: CacheKey, loader: Callable[[], bytes], policy: CachePolicy, name: str
+    ) -> CachedPayload:
         if policy is CachePolicy.OFFLINE:
             cached = self.get(key, allow_expired=True)
             if cached is None:
