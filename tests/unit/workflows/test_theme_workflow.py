@@ -222,6 +222,36 @@ def test_export_only_the_pdf(
     assert output_paths(report, tmp_path / "f.pdf", png=False, json=False, csv=False) == written
 
 
+def test_prefetch_asks_for_the_grid_the_map_draws(
+    gateway: FakeEarthEngineGateway, juiz_de_fora: AOI
+) -> None:
+    service = service_on(gateway)
+    theme = get_theme("slope")
+    result = service.analyse(juiz_de_fora, theme)
+    measured = len(gateway.calls)
+    service.prefetch(juiz_de_fora, theme, result, A4)
+    service.prefetch(juiz_de_fora, theme, result)
+    report = service.draw(juiz_de_fora, theme, result, A4)
+    assert len(gateway.calls) == measured + 3
+    prefetched, default, drawn = gateway.calls[measured:]
+    assert {prefetched.method, default.method, drawn.method} == {"layer_pixels"}
+    assert prefetched.grid == drawn.grid
+    assert default.grid != drawn.grid  # A3 by default: a larger frame
+    assert report.result == result
+    assert report.page_names == ("mapa", "resumo")
+
+
+def test_export_without_the_pdf(
+    gateway: FakeEarthEngineGateway, juiz_de_fora: AOI, tmp_path: Path
+) -> None:
+    report = service_on(gateway).build(juiz_de_fora, get_theme("evi"), A4)
+    pdf = tmp_path / "data" / "evi.pdf"
+    written = export_theme(report, pdf, png=False, document=False)
+    assert [path.name for path in written] == ["evi.json", "evi.csv"]
+    assert written == output_paths(report, pdf, png=False, json=True, csv=True, document=False)
+    assert not pdf.exists()
+
+
 def test_class_rows_in_english_keep_the_legend_order(
     gateway: FakeEarthEngineGateway, juiz_de_fora: AOI
 ) -> None:

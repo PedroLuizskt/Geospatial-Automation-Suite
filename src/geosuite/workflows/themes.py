@@ -16,6 +16,12 @@ each class as CSV. Areas and statistics come from Earth Engine (sums on the
 server), map pixels at the print resolution on the grid of the map frame;
 both are cached, so rebuilding a report only redraws it.
 
+:meth:`ThemeService.build` measures and draws in one call. A caller that runs
+several themes at once (the integrated dossier) measures them in parallel with
+:meth:`~ThemeService.analyse` and :meth:`~ThemeService.prefetch`, which also
+fetch the map pixels, and then draws them one by one with
+:meth:`~ThemeService.draw`, which only reads the cache.
+
 Example:
     >>> from geosuite.config import load_settings  # doctest: +SKIP
     >>> with open_theme_service(load_settings()) as service:  # doctest: +SKIP
@@ -171,6 +177,29 @@ class ThemeService:
         chosen = period if period is not None else theme.default_period(date.today())
         return ThemeAnalysis(self._gateway, theme).run(aoi, chosen)
 
+    def prefetch(
+        self,
+        aoi: AOI,
+        theme: Theme,
+        result: ThemeResult,
+        options: ThemeReportOptions | None = None,
+    ) -> None:
+        """Fetch the pixels of the map page of ``result``, so :meth:`draw` reads them cached.
+
+        The frame of the map depends only on the unit and the paper
+        (:meth:`~geosuite.rendering.layout.MapSheet.window`), so the grid asked
+        for here is exactly the grid the drawing asks for.
+
+        Raises:
+            EarthEngineError: If Earth Engine fails.
+        """
+        options = options or ThemeReportOptions()
+        metric = aoi.metric_crs()
+        raster = self._raster(aoi, aoi.to_crs(SIRGAS2000_GEOGRAPHIC), theme, result)
+        sheet = MapSheet(options.paper, style=IEF_TR, lang=options.lang)
+        window = sheet.window(MainMap(crs=metric, outlines=(aoi.to_crs(metric).geometry,)))
+        raster.source(raster.grid(metric, window.extent, window.size_in))
+
     def build(
         self, aoi: AOI, theme: Theme, options: ThemeReportOptions | None = None
     ) -> ThemeReport:
@@ -184,6 +213,22 @@ class ThemeService:
         today = options.today or date.today()
         period = options.period if options.period is not None else theme.default_period(today)
         result = ThemeAnalysis(self._gateway, theme).run(aoi, period)
+        return self.draw(aoi, theme, result, options)
+
+    def draw(
+        self,
+        aoi: AOI,
+        theme: Theme,
+        result: ThemeResult,
+        options: ThemeReportOptions | None = None,
+    ) -> ThemeReport:
+        """Draw the map and summary pages of a result measured by :meth:`analyse`.
+
+        Raises:
+            EarthEngineError: If the map pixels are not cached and Earth Engine fails.
+        """
+        options = options or ThemeReportOptions()
+        today = options.today or date.today()
         lang = options.lang
         names = legend_language(lang)
         data = tuple(
@@ -218,6 +263,14 @@ class ThemeService:
             options=options,
         )
 
+    def _raster(
+        self, aoi: AOI, geographic: AOI, theme: Theme, result: ThemeResult
+    ) -> ClassRasterLayer:
+        """The classes of ``result`` on the map, read through the gateway."""
+        layer = theme.plan(result.period).classes
+        source = LayerPixels(self._gateway, layer, geographic.geometry, aoi.label)
+        return ClassRasterLayer(source=source, palette=theme.legend.palette())
+
     def _subtitle(self, theme: Theme, result: ThemeResult) -> str:
         period = theme.describe_period(result.period)
         source = f"{theme.source.publisher} {theme.source.edition}"
@@ -233,15 +286,13 @@ class ThemeService:
     ) -> Figure:
         lang, names = page.lang, legend_language(page.lang)
         metric_crs = page.aoi.metric_crs()
-        layer = theme.plan(result.period).classes
-        source = LayerPixels(self._gateway, layer, page.geographic.geometry, page.aoi.label)
         main = MainMap(
             crs=metric_crs,
             outlines=(page.aoi.to_crs(metric_crs).geometry,),
             context_lines=context_lines(page.geographic, page.states, metric_crs),
             basemap=options.basemap,
             tile_cache=options.tile_cache,
-            layers=(ClassRasterLayer(source=source, palette=theme.legend.palette()),),
+            layers=(self._raster(page.aoi, page.geographic, theme, result),),
         )
 
         def panels(frame: MapFrame) -> list[SidePanel]:
@@ -305,13 +356,21 @@ def class_rows(result: ThemeResult, theme: Theme, lang: Language) -> list[list[o
     ]
 
 
-def output_paths(report: ThemeReport, pdf: Path, *, png: bool, json: bool, csv: bool) -> list[Path]:
+def output_paths(  # noqa: PLR0913 - one switch per kind of file
+    report: ThemeReport,
+    pdf: Path,
+    *,
+    png: bool,
+    json: bool,
+    csv: bool,
+    document: bool = True,
+) -> list[Path]:
     """Return the files :func:`export_theme` writes, the PDF first.
 
     PNGs are named after the PDF and the page: ``<name>_mapa.png`` and
     ``<name>_resumo.png`` (``_map`` and ``_summary`` in English).
     """
-    paths = [pdf.with_suffix(".pdf")]
+    paths = [pdf.with_suffix(".pdf")] if document else []
     if png:
         paths += [_png_path(pdf, name) for name in report.page_names]
     if json:
@@ -325,13 +384,14 @@ def _png_path(pdf: Path, page: str) -> Path:
     return pdf.with_name(f"{pdf.with_suffix('').name}_{page}.png")
 
 
-def export_theme(
+def export_theme(  # noqa: PLR0913 - one switch per kind of file
     report: ThemeReport,
     pdf: Path,
     *,
     png: bool = True,
     json: bool = True,
     csv: bool = True,
+    document: bool = True,
 ) -> list[Path]:
     """Write the report: one PDF with both pages and, next to it, PNGs, JSON and CSV.
 
@@ -341,6 +401,8 @@ def export_theme(
         png: Also write one PNG per page (200 dpi).
         json: Also write the :class:`~geosuite.domain.themes.results.ThemeResult`.
         csv: Also write the area and share of each class.
+        document: Write the PDF; ``False`` writes only the other files (the
+            integrated dossier prints the pages in its own PDF).
 
     Returns:
         The paths written, in the order of :func:`output_paths`.
@@ -355,7 +417,9 @@ def export_theme(
         subject=report.aoi.label,
         creator=f"geosuite {__version__}",
     )
-    written = [write_pdf(list(report.pages), pdf.with_suffix(".pdf"), metadata=metadata)]
+    written: list[Path] = []
+    if document:
+        written.append(write_pdf(list(report.pages), pdf.with_suffix(".pdf"), metadata=metadata))
     if png:
         for figure, name in zip(report.pages, report.page_names, strict=True):
             written.append(write_png(figure, _png_path(pdf, name)))

@@ -43,14 +43,18 @@ from geosuite.adapters.sicar.archive import SicarArchive
 from geosuite.adapters.sicar.consulta import ConsultaThemes
 from geosuite.adapters.sicar.geoserver import SicarGeoServer, sicar_mounts
 from geosuite.adapters.sicar.parquet import ParquetCar
-from geosuite.analyses.car_municipal import MunicipalDossier, MunicipalPieces
-from geosuite.analyses.car_property import PropertyCharacterization, PropertyPieces
+from geosuite.analyses.car_municipal import MunicipalDossier, MunicipalOutcome, MunicipalPieces
+from geosuite.analyses.car_property import (
+    PropertyCharacterization,
+    PropertyOutcome,
+    PropertyPieces,
+)
 from geosuite.config import Settings
 from geosuite.core.crs import SIRGAS2000_GEOGRAPHIC, crs_label
 from geosuite.core.geometry import Polygonal, to_polygonal, transform_geometry
 from geosuite.core.overlay import project_all
 from geosuite.domain.aoi import AOI
-from geosuite.domain.car import CarSource, ThemeGroup, car_unit
+from geosuite.domain.car import CarRead, CarSource, CarThemes, ThemeGroup, car_unit
 from geosuite.domain.car_municipal import CarMunicipalResult
 from geosuite.domain.car_property import CarPropertyResult
 from geosuite.domain.provenance import Provenance
@@ -177,6 +181,44 @@ type AnyCarReport = PropertyReport | DossierReport
 """Either kind of CAR report."""
 
 
+@dataclass(frozen=True, slots=True)
+class PropertyMeasure:
+    """A property read and characterized, not yet drawn.
+
+    Attributes:
+        read: The perimeter read from the registry (or the zip).
+        themes: The themes the property declares.
+        outcome: The characterization and the pieces the map draws.
+    """
+
+    read: CarRead
+    themes: CarThemes
+    outcome: PropertyOutcome
+
+    @property
+    def aoi(self) -> AOI:
+        """The property as an area of interest: its perimeter, cited as read."""
+        result = self.outcome.result
+        return AOI(
+            unit=result.unit,
+            geometry=self.outcome.pieces.perimeter,
+            provenance=self.read.provenance,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class MunicipalMeasure:
+    """The registrations of a municipality read and summarized, not yet drawn.
+
+    Attributes:
+        read: The perimeters read from the registry.
+        outcome: The dossier and the pieces the map draws.
+    """
+
+    read: CarRead
+    outcome: MunicipalOutcome
+
+
 def _project(geometry: Polygonal, crs: CRS) -> Polygonal:
     return to_polygonal(transform_geometry(geometry, SIRGAS2000_GEOGRAPHIC, crs))
 
@@ -223,13 +265,30 @@ class CarReportService:
             AOINotFoundError: If the code is invalid or not in the source.
             DataSourceError: If a source fails.
         """
-        options = options or CarReportOptions()
+        return self.draw_property(self.measure_property(code), options)
+
+    def measure_property(self, code: str) -> PropertyMeasure:
+        """Read the property ``code`` and characterize it, without drawing.
+
+        Raises:
+            AOINotFoundError: If the code is invalid or not in the source.
+            DataSourceError: If a source fails.
+        """
         unit = car_unit(code)
         read = self._perimeters.property(unit.car_code)
         themes = self._themes.themes(unit.car_code)
         outcome = PropertyCharacterization(self._biomes).run(read, themes)
-        result, pieces = outcome.result, outcome.pieces
-        aoi = AOI(unit=result.unit, geometry=pieces.perimeter, provenance=read.provenance)
+        return PropertyMeasure(read=read, themes=themes, outcome=outcome)
+
+    def draw_property(
+        self, measure: PropertyMeasure, options: CarReportOptions | None = None
+    ) -> PropertyReport:
+        """Draw the map and summary pages of a property measured by :meth:`measure_property`."""
+        options = options or CarReportOptions()
+        read, themes = measure.read, measure.themes
+        result, pieces = measure.outcome.result, measure.outcome.pieces
+        unit = result.unit
+        aoi = measure.aoi
         sources = [(label("car_perimeters", options.lang), read.provenance)]
         if themes.provenance.uri != read.provenance.uri:
             sources.append((label("car_themes", options.lang), themes.provenance))
@@ -295,6 +354,16 @@ class CarReportService:
             ConfigurationError: If the source holds one property only (a zip).
             DataSourceError: If a source fails.
         """
+        return self.draw_municipality(aoi, self.measure_municipality(aoi), options)
+
+    def measure_municipality(self, aoi: AOI) -> MunicipalMeasure:
+        """Read the registrations of the municipality of ``aoi`` and summarize them.
+
+        Raises:
+            ConfigurationError: If the source holds one property only (a zip).
+            ValueError: If ``aoi`` is not a municipality.
+            DataSourceError: If a source fails.
+        """
         if self._registry is None:
             raise ConfigurationError(
                 "A municipal dossier needs the SICAR or the GeoParquet copy, not a property zip"
@@ -302,11 +371,17 @@ class CarReportService:
         unit = aoi.unit
         if not isinstance(unit, Municipality):
             raise ValueError(f"A CAR dossier is made for a municipality, not for {unit.label}")
+        read = self._registry.municipality(unit, aoi.to_crs(SIRGAS2000_GEOGRAPHIC).geometry)
+        return MunicipalMeasure(read=read, outcome=MunicipalDossier().run(aoi, read))
+
+    def draw_municipality(
+        self, aoi: AOI, measure: MunicipalMeasure, options: CarReportOptions | None = None
+    ) -> DossierReport:
+        """Draw the map and summary pages of a dossier measured by :meth:`measure_municipality`."""
         options = options or CarReportOptions()
         lang = options.lang
-        read = self._registry.municipality(unit, aoi.to_crs(SIRGAS2000_GEOGRAPHIC).geometry)
-        outcome = MunicipalDossier().run(aoi, read)
-        result, pieces = outcome.result, outcome.pieces
+        read = measure.read
+        result, pieces = measure.outcome.result, measure.outcome.pieces
         sources: list[tuple[str, Provenance]] = []
         if aoi.provenance is not None:
             sources.append((label("boundaries", lang), aoi.provenance))
@@ -481,13 +556,20 @@ def _png_path(pdf: Path, page: str) -> Path:
 
 
 def output_paths(  # noqa: PLR0913 - one switch per kind of file
-    report: AnyCarReport, pdf: Path, *, png: bool, json: bool, csv: bool, gpkg: bool
+    report: AnyCarReport,
+    pdf: Path,
+    *,
+    png: bool,
+    json: bool,
+    csv: bool,
+    gpkg: bool,
+    document: bool = True,
 ) -> list[Path]:
     """Return the files :func:`export_car_report` writes, the PDF first.
 
     The GeoPackage is left out of a dossier without properties.
     """
-    paths = [pdf.with_suffix(".pdf")]
+    paths = [pdf.with_suffix(".pdf")] if document else []
     if png:
         paths += [_png_path(pdf, name) for name in report.page_names]
     if json:
@@ -511,8 +593,12 @@ def export_car_report(  # noqa: PLR0913 - one switch per kind of file
     json: bool = True,
     csv: bool = True,
     gpkg: bool = True,
+    document: bool = True,
 ) -> list[Path]:
     """Write a CAR report: one PDF with both pages and, beside it, PNG, JSON, CSV and GeoPackage.
+
+    ``document=False`` writes only the files beside the PDF (the integrated
+    dossier prints the pages in its own PDF).
 
     Returns:
         The paths written, in the order of :func:`output_paths`.
@@ -531,7 +617,9 @@ def export_car_report(  # noqa: PLR0913 - one switch per kind of file
         subject=report.aoi.unit.code,
         creator=f"geosuite {__version__}",
     )
-    written = [write_pdf(list(report.pages), pdf.with_suffix(".pdf"), metadata=metadata)]
+    written: list[Path] = []
+    if document:
+        written.append(write_pdf(list(report.pages), pdf.with_suffix(".pdf"), metadata=metadata))
     if png:
         for figure, name in zip(report.pages, report.page_names, strict=True):
             written.append(write_png(figure, _png_path(pdf, name)))
@@ -584,15 +672,54 @@ def open_car_service(
             IbgeMalhas(http, cache, quality=quality, policy=policy),
         )
         context = IbgeMalhas(http, cache, quality=CONTEXT_QUALITY, policy=policy)
-        biomes = FeatureClient(http, pages, policy=policy)
-        if archive is not None:
-            zipped = SicarArchive(archive)
-            yield CarReportService(aois, context, zipped, zipped, biomes)
-            return
-        registry: CarRepository = (
-            ParquetCar(cache, policy=policy)
-            if source is CarSource.PARQUET
-            else SicarGeoServer(http, cache, policy=policy)
+        yield car_service_on(
+            CarWiring(http, cache, pages, aois, context, policy), source=source, archive=archive
         )
-        themes = ConsultaThemes(http, cache, policy=policy)
-        yield CarReportService(aois, context, registry, themes, biomes, registry=registry)
+
+
+@dataclass(frozen=True, slots=True)
+class CarWiring:
+    """What a CAR service is built on: shared by :func:`open_car_service` and the dossier.
+
+    Attributes:
+        http: Client with the SICAR transport mounted (:func:`sicar_mounts`).
+        cache: Cache of registry reads (regular lifetime: the registry changes).
+        pages: Cache of the IBGE biome map pages (never expire).
+        aois: Resolves municipalities and fetches their boundaries.
+        context: State boundaries for the situation maps.
+        policy: Cache behaviour for this run.
+    """
+
+    http: HttpClient
+    cache: DiskCache
+    pages: DiskCache
+    aois: AOIService
+    context: BoundaryProvider
+    policy: CachePolicy = CachePolicy.DEFAULT
+
+
+def car_service_on(
+    wiring: CarWiring, *, source: CarSource = CarSource.WFS, archive: Path | None = None
+) -> CarReportService:
+    """A :class:`CarReportService` on the SICAR (or its GeoParquet copy, or a property zip).
+
+    Args:
+        wiring: Client, caches and IBGE services the service shares.
+        source: Perimeters from the SICAR (``wfs``) or the GeoParquet copy (``parquet``).
+        archive: Zip of one property: its perimeter and themes are read from it,
+            and ``source`` is ignored.
+    """
+    http, cache, policy = wiring.http, wiring.cache, wiring.policy
+    biomes = FeatureClient(http, wiring.pages, policy=policy)
+    if archive is not None:
+        zipped = SicarArchive(archive)
+        return CarReportService(wiring.aois, wiring.context, zipped, zipped, biomes)
+    registry: CarRepository = (
+        ParquetCar(cache, policy=policy)
+        if source is CarSource.PARQUET
+        else SicarGeoServer(http, cache, policy=policy)
+    )
+    themes = ConsultaThemes(http, cache, policy=policy)
+    return CarReportService(
+        wiring.aois, wiring.context, registry, themes, biomes, registry=registry
+    )

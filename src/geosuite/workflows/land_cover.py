@@ -92,6 +92,8 @@ log = get_logger(__name__)
 
 CONTEXT_QUALITY: Final = MeshQuality.MINIMA
 SUMMARY_PAGE: Final = {Language.PT_BR: "resumo", Language.EN: "summary"}
+FILE_SUFFIX: Final = {Language.PT_BR: "uso_solo", Language.EN: "land_cover"}
+"""End of the file names of the report: ``<unit>_uso_solo.pdf`` (``_land_cover`` in English)."""
 CSV_COLUMNS: Final = ("class_id", "class_name", "group_id", "group_name")
 
 
@@ -198,6 +200,29 @@ class LandCoverService:
         chosen = self.dataset.default_years() if years is None else tuple(years)
         return analysis.run(aoi, chosen, transitions=transitions)
 
+    def prefetch(
+        self, aoi: AOI, result: LandCoverResult, options: LandCoverReportOptions | None = None
+    ) -> None:
+        """Fetch the pixels of every map page of ``result``, so :meth:`draw` reads them cached.
+
+        Nothing is fetched when ``options.maps`` is off (the summary has no map).
+
+        Raises:
+            EarthEngineError: If Earth Engine fails.
+        """
+        options = options or LandCoverReportOptions()
+        if not options.maps:
+            return
+        metric = aoi.metric_crs()
+        geographic = aoi.to_crs(SIRGAS2000_GEOGRAPHIC)
+        sheet = MapSheet(options.paper, style=IEF_TR, lang=options.lang)
+        window = sheet.window(MainMap(crs=metric, outlines=(aoi.to_crs(metric).geometry,)))
+        palette = self.dataset.legend.palette()
+        for year in result.years:
+            source = YearPixels(self._gateway, self.dataset, year, geographic.geometry, aoi.label)
+            raster = ClassRasterLayer(source=source, palette=palette)
+            source(raster.grid(metric, window.extent, window.size_in))
+
     def build(self, aoi: AOI, options: LandCoverReportOptions | None = None) -> LandCoverReport:
         """Measure land cover in ``aoi`` and draw every page of the report.
 
@@ -214,6 +239,22 @@ class LandCoverService:
         """
         options = options or LandCoverReportOptions()
         result = self.analyse(aoi, options.years, transitions=options.transitions)
+        return self.draw(aoi, result, options)
+
+    def draw(
+        self, aoi: AOI, result: LandCoverResult, options: LandCoverReportOptions | None = None
+    ) -> LandCoverReport:
+        """Draw the pages of a result measured by :meth:`analyse`.
+
+        Args:
+            aoi: The unit and its boundary, in any CRS.
+            result: The areas of every year (and the transitions).
+            options: Pages, paper, language and stamp fields; the years are the result's.
+
+        Raises:
+            EarthEngineError: If the map pixels are not cached and Earth Engine fails.
+        """
+        options = options or LandCoverReportOptions()
         lang = options.lang
         states = self._states.states()
         cover = tuple(
@@ -345,15 +386,21 @@ def area_rows(
     return rows
 
 
-def output_paths(
-    report: LandCoverReport, pdf: Path, *, png: bool, json: bool, csv: bool
+def output_paths(  # noqa: PLR0913 - one switch per kind of file
+    report: LandCoverReport,
+    pdf: Path,
+    *,
+    png: bool,
+    json: bool,
+    csv: bool,
+    document: bool = True,
 ) -> list[Path]:
     """Return the files :func:`export_land_cover` writes, the PDF first.
 
     PNGs are named after the PDF and the page: ``<name>_<year>.png`` and
     ``<name>_resumo.png`` (``_summary`` in English).
     """
-    paths = [pdf.with_suffix(".pdf")]
+    paths = [pdf.with_suffix(".pdf")] if document else []
     if png:
         paths += [_png_path(pdf, name) for name in report.page_names]
     if json:
@@ -367,13 +414,14 @@ def _png_path(pdf: Path, page: str) -> Path:
     return pdf.with_name(f"{pdf.with_suffix('').name}_{page}.png")
 
 
-def export_land_cover(
+def export_land_cover(  # noqa: PLR0913 - one switch per kind of file
     report: LandCoverReport,
     pdf: Path,
     *,
     png: bool = True,
     json: bool = True,
     csv: bool = True,
+    document: bool = True,
 ) -> list[Path]:
     """Write the report: one PDF with every page and, next to it, PNGs, JSON and CSV.
 
@@ -383,6 +431,7 @@ def export_land_cover(
         png: Also write one PNG per page (200 dpi).
         json: Also write the :class:`~geosuite.domain.land_cover.LandCoverResult`.
         csv: Also write the area of each class in each year, in hectares.
+        document: Write the PDF; ``False`` writes only the other files.
 
     Returns:
         The paths written, in the order of :func:`output_paths`.
@@ -398,7 +447,9 @@ def export_land_cover(
         subject=report.aoi.label,
         creator=f"geosuite {__version__}",
     )
-    written = [write_pdf(list(report.pages), pdf.with_suffix(".pdf"), metadata=metadata)]
+    written: list[Path] = []
+    if document:
+        written.append(write_pdf(list(report.pages), pdf.with_suffix(".pdf"), metadata=metadata))
     if png:
         for figure, name in zip(report.pages, report.page_names, strict=True):
             written.append(write_png(figure, _png_path(pdf, name)))

@@ -91,6 +91,8 @@ NO_SHARE: Final = 0.0005
 M2_PER_HA: Final = 10_000.0
 M2_PER_KM2: Final = 1_000_000.0
 M_PER_KM: Final = 1_000.0
+FILE_SUFFIX: Final = {Language.PT_BR: "localizacao", Language.EN: "location"}
+"""End of the file names of the map: ``<unit>_localizacao.pdf`` (``_location`` in English)."""
 
 
 class LocationSummary(BaseModel):
@@ -378,19 +380,27 @@ def _legend_panel(
     )
 
 
-def output_paths(pdf: Path, *, png: bool, json: bool, kmz: bool) -> list[Path]:
+def output_paths(
+    pdf: Path, *, png: bool, json: bool, kmz: bool, document: bool = True
+) -> list[Path]:
     """Return the files :func:`export_location_map` writes, the PDF first.
 
     Example:
         >>> [p.name for p in output_paths(Path("jf.pdf"), png=True, json=False, kmz=True)]
         ['jf.pdf', 'jf.png', 'jf.kmz']
     """
-    wanted = [(True, ".pdf"), (png, ".png"), (json, ".json"), (kmz, ".kmz")]
+    wanted = [(document, ".pdf"), (png, ".png"), (json, ".json"), (kmz, ".kmz")]
     return [pdf.with_suffix(suffix) for enabled, suffix in wanted if enabled]
 
 
-def export_location_map(
-    result: LocationMap, pdf: Path, *, png: bool = True, json: bool = True, kmz: bool = False
+def export_location_map(  # noqa: PLR0913 - one switch per kind of file
+    result: LocationMap,
+    pdf: Path,
+    *,
+    png: bool = True,
+    json: bool = True,
+    kmz: bool = False,
+    document: bool = True,
 ) -> list[Path]:
     """Write the map as PDF (300 dpi) and, next to it, PNG (200 dpi), JSON and KMZ.
 
@@ -400,6 +410,7 @@ def export_location_map(
         png: Also write a PNG preview.
         json: Also write the :class:`LocationSummary`.
         kmz: Also write the boundary for Google Earth.
+        document: Write the PDF; ``False`` writes only the other files.
 
     Returns:
         The paths written, PDF first.
@@ -416,7 +427,9 @@ def export_location_map(
         subject=result.aoi.label,
         creator=f"geosuite {__version__}",
     )
-    written = [write_pdf([figure], pdf.with_suffix(".pdf"), metadata=metadata)]
+    written: list[Path] = []
+    if document:
+        written.append(write_pdf([figure], pdf.with_suffix(".pdf"), metadata=metadata))
     if png:
         written.append(write_png(figure, pdf.with_suffix(".png")))
     if json:
