@@ -43,6 +43,8 @@ The default test suite never touches the network. Tests marked `integration` (ex
 
 `python scripts/check_endpoints.py` (or `nox -s endpoints`) smoke-checks the external services used by the data adapters. Add `--ee --ee-project <project>` to include the Earth Engine assets.
 
+`geosuite doctor` is the user-facing version of that check: PROJ, GDAL, the cache, the fonts, the extras, the Earth Engine credentials and one request to each web service, with the fix for what is missing. The dossier (`geosuite.workflows.dossier`) measures its themes in threads and draws them on the main thread: anything a theme measures must be safe to share between threads (the HTTP client, `DiskCache`, `EarthEngineSession`, `SharedBoundaries`), and anything that touches Matplotlib belongs in the draw step. The boundary of the unit is one object shared by every theme, so it is never changed in place: `shapely.prepare` on a shared geometry crashes the process when two threads use it (the GEOS indexes of a prepared geometry are built lazily, without a lock), which is why `clip_to` prepares a private copy. A native crash prints the stack of every thread, because `geosuite` turns on `faulthandler`. `tests/smoke/test_cli_dossier.py` runs a job end to end on the demo worlds.
+
 HTTP adapters are tested with [respx](https://lundberg.github.io/respx/) against responses recorded from the real services in `tests/fixtures/<service>/`. Refresh them with the recorder scripts instead of editing them; each writes a `manifest.json` with the sources and their SHA-256:
 
 - `python scripts/record_ibge_fixtures.py`: IBGE responses (a test fails when a fixture no longer matches its manifest);
@@ -68,5 +70,6 @@ Decisions that shape the adapters are recorded in `docs/adr/` (one Markdown file
 - Log lines use the markers `[INFO]`, `[OK]`, `[AVISO]` and `[ERRO]`.
 - The repository versions code, never data. Rasters, shapefiles, GeoPackages, Parquet and PDFs stay out of git; small fixtures (under 50 KB, recorded or hand-made) go in `tests/fixtures/`.
 - No emojis in code, comments, logs or documentation.
+- Analyses that can run at the same time go through `geosuite.workflows.concurrency.run_all`, which keeps the order of the tasks and turns an expected failure (`GeoSuiteError` or `ValueError`) into an outcome instead of an exception, unless `strict`; any other exception is a bug and propagates. Tasks measure; they never draw.
 - Maps use Matplotlib's object-oriented API (`matplotlib.figure.Figure`), never `pyplot`, and are saved at their exact paper size, never with `bbox_inches="tight"`, which would change the printed scale. Tests render on the Agg backend and never download basemap tiles.
 - `legacy/` is frozen reference code. Do not edit it.

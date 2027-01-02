@@ -35,7 +35,7 @@ The v1 scripts proved the idea, turning days of manual GIS work into minutes, bu
 | 6 | Remaining Earth Engine analyses | Done |
 | 7 | Vector analyses via IBGE WFS and ANA services | Done |
 | 8 | CAR (SICAR) property and municipal dossiers | Done |
-| 9 | Orchestration, integrated dossier and final CLI | Planned |
+| 9 | Orchestration, integrated dossier and final CLI | Done |
 | 10 | Documentation site and v2.0.0 release | Planned |
 
 ## Gallery (v1 outputs)
@@ -328,6 +328,118 @@ assert round(result.area(AreaKey.LEGAL_RESERVE).share, 2) == 0.25
 assert round(result.legal_reserve.effective_fraction, 4) == 0.2
 assert result.legal_reserve.status is ReserveStatus.SURPLUS
 ```
+
+## Integrated dossier from a TOML job
+
+`geosuite dossier` reads a job file and writes one PDF per territorial unit with every theme asked for: a contents page, then the pages of each theme, with PDF bookmarks for the themes and their pages.
+
+```bash
+geosuite dossier examples/jobs/municipio_juiz_de_fora.toml --check    # the plan only: units, themes, folder
+geosuite dossier examples/jobs/municipio_juiz_de_fora.toml            # every theme of geosuite in one PDF
+geosuite dossier examples/jobs/imovel_car.toml                        # a CAR property from its code
+geosuite dossier examples/jobs/lote_zona_da_mata.toml --workers 6     # three municipalities, one PDF each
+```
+
+A job is a small TOML file ([`examples/jobs/`](examples/jobs/)):
+
+```toml
+title = "Dossiê territorial de Juiz de Fora"
+
+[output]
+folder = "outputs"    # relative to the folder geosuite runs in
+paper = "a3"          # a4, a3, a2, a1 or ief-tr
+basemap = "esri"      # esri, osm or none
+lang = "pt"           # pt or en
+data = true           # JSON, CSV and GeoPackage of each theme beside the PDF
+
+[run]
+workers = 4           # themes measured at the same time (1 to 16)
+strict = false        # true: stop at the first theme that fails
+
+[[units]]             # one table per unit: municipality (+ uf), state, region, legal-amazon or car
+municipality = "Juiz de Fora"
+uf = "MG"
+
+[themes]              # true for the defaults, or a table of options
+location = true
+land-cover = { years = "default", transitions = true }
+slope = true
+precipitation = { period = "1991-2020" }
+hydrography = true
+car = { source = "wfs" }
+```
+
+| Section | Keys |
+| --- | --- |
+| `[output]` | `folder`, `paper`, `basemap`, `lang`, `data`, `png`, `author`, `organization` (the last two override `GEOSUITE_AUTHOR` and `GEOSUITE_ORGANIZATION`) |
+| `[run]` | `workers`, `strict`, `quality` (detail of the IBGE boundary: `minima`, `intermediaria` or `maxima`), `date` (the day that resolves periods such as `last-12-months`) |
+| `[[units]]` | `municipality` with optional `uf`, `state`, `region`, `legal-amazon = true`, or `car` with optional `archive` (the portal zip) |
+| `[themes]` | `location` (`kmz`), `land-cover` (`years`, `transitions`, `maps`), the nine raster themes (`period`), the five vector themes (`hydrography` takes `network`: `5k` or `50k`), `car` (`source`: `wfs` or `parquet`) |
+
+Job keys and theme names are in English (`soil-carbon`, not the Portuguese alias `carbono-solo`); an unknown name stops the job with the list of available themes.
+
+- **Checked before any download.** The job is validated as a whole: unknown keys, a `uf` without a municipality, two units in one table, a malformed CAR code, a period on a theme that has none and years outside the MapBiomas collection stop with the file name, the key and the reason (exit code 78). `--check` prints the plan and downloads nothing. Themes that do not suit a unit are left out of its plan and listed: vector themes are read for municipalities, states and CAR properties, and the CAR theme for municipalities and properties (a municipal dossier of registrations, or the characterization of the property).
+- **Measured at the same time, drawn one by one.** Each theme is measured in a pool of `workers` threads: the boundary is fetched once and shared, Earth Engine statistics and the map pixels on the exact grid of the printed frame are computed there, and the HTTP adapters, the disk cache (one download per entry, whatever the number of threads) and the Earth Engine session are safe to share. Pages are then drawn on the main thread, in the order of the contents, because Matplotlib is not thread-safe, and written to the PDF as they are drawn, so a 40-page dossier never holds 40 figures in memory. The contents page is drawn last, with the real page numbers, and merged in front with pikepdf; the text is embedded as TrueType, so the PDF is searchable.
+- **A theme that fails does not stop the dossier.** It stays in the contents as "não gerado" with its reason, the run ends with exit code 1, and the other themes and units are written. `--strict` (or `strict = true`) stops at the first failure instead.
+- **Files.** `<unit>_dossie.pdf` (`_dossier.pdf` in English), the manifest `<unit>_dossie.json` (each theme with its status, pages, source, one-line result, files and seconds measuring and drawing) and, with `data = true`, the JSON, CSV and GeoPackage of every theme in the folder `<unit>_dossie/`. `--output-dir`, `--workers`, `--strict`, `--refresh` and `--offline` override the job. Portuguese alias: `dossie`.
+
+The plan of a job comes from the same functions in Python:
+
+```python
+import datetime
+
+from geosuite.workflows.jobs import parse_job, plan_job
+
+job = parse_job(
+    """
+    [[units]]
+    municipality = "Viçosa"
+    uf = "MG"
+
+    [[units]]
+    region = "SE"
+
+    [themes]
+    land-cover = { years = "last", transitions = false }
+    slope = true
+    soils = true
+    """,
+    name="lote.toml",
+)
+vicosa, southeast = plan_job(job, datetime.date(2026, 12, 30))
+assert [theme.key for theme in vicosa.themes] == ["land-cover", "slope", "soils"]
+assert vicosa.themes[0].years == (2025,)
+# The soil map is a vector theme: read for municipalities, states and CAR properties
+assert [theme.key for theme in southeast.themes] == ["land-cover", "slope"]
+assert [key for key, _reason in southeast.skipped] == ["soils"]
+```
+
+## Environment check and cache
+
+`geosuite doctor` checks what a report depends on and says how to fix what is missing, one line per check with `[OK]`, `[AVISO]` or `[ERRO]` (exit code 1 when any check fails):
+
+```bash
+geosuite doctor              # Python, PROJ, GDAL, cache, fonts, extras, Earth Engine credentials and the web services
+geosuite doctor --offline    # everything but the web services
+geosuite doctor --ee         # also starts an Earth Engine session and runs one request
+```
+
+- **PROJ and GDAL.** A transform to SIRGAS 2000 / Brazil Albers (EPSG:10857) needs an EPSG database of version 12 or newer; an older `proj.db` on the path, often left by a PostGIS or QGIS install through `PROJ_DATA`, `PROJ_LIB` or `GDAL_DATA`, is named with the variable that points to it. GDAL must write GeoPackage, GeoJSON, FlatGeobuf and shapefiles.
+- **Earth Engine.** The project (`GEOSUITE_EE_PROJECT`), the service-account key or the user credentials of `earthengine authenticate`, and, with `--ee`, a real request.
+- **Web services.** One small request to each source: IBGE Localidades and Malhas, the IBGE geoserver, the ANA ArcGIS server, the SICAR GeoServer (with the TLS settings of [ADR 0001](docs/adr/0001-sicar-access.md)), the public consultation WFS and the World Imagery basemap.
+
+`geosuite cache` shows and cleans the local cache:
+
+```bash
+geosuite cache info                                 # entries, size and download dates of each source, and the basemap tiles
+geosuite cache clear --namespace sicar              # only the SICAR answers
+geosuite cache clear --older-than 90                # entries downloaded more than 90 days ago
+geosuite cache clear --namespace earthengine --yes  # Earth Engine results, without asking
+geosuite cache clear --tiles                        # only the basemap tiles
+geosuite cache clear --all                          # everything
+```
+
+Earth Engine results and the pages of the IBGE and ANA feature services never expire, because a published edition does not change, so `cache clear` (or `--refresh`) is how they are computed or read again; the boundaries, the SICAR answers and the other downloads are fetched again after `GEOSUITE_CACHE_TTL_DAYS`. `clear` asks before removing anything unless `--yes` is given.
 
 ## Domain model (preview)
 
