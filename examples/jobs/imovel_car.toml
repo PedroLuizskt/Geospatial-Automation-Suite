@@ -1,0 +1,32 @@
+# Dossier of a rural property from its CAR code alone: the CAR characterization
+# (declared themes, Legal Reserve balance) and the themes of the perimeter.
+#
+#   geosuite dossier examples/jobs/imovel_car.toml
+#
+# The perimeter comes from the SICAR GeoServer and the declared themes from the
+# public consultation. With the zip downloaded from the public consultation
+# portal, uncomment "archive" to read both from it instead.
+
+title = "Dossiê do imóvel rural"
+
+[output]
+paper = "a3"
+lang = "pt"
+
+[[units]]
+car = "MG-3121605-0C5FDE61120E4BB7B3CD1728A97638E2"
+# archive = "downloads/MG-3121605-0C5FDE61120E4BB7B3CD1728A97638E2.zip"
+
+[themes]
+location = true
+car = true
+land-cover = { years = "1985,2000,2010,2020,2025", transitions = true }
+slope = true
+soil-texture = true
+soil-carbon = true
+precipitation = true
+forest-type = true
+soils = true
+vegetation = true
+biomes = true
+hydrography = true

@@ -1,0 +1,30 @@
+# A batch: one dossier per municipality, with a few quick themes and no data
+# files. Each unit gets its own PDF; a unit that fails does not stop the others.
+#
+#   geosuite dossier examples/jobs/lote_zona_da_mata.toml --workers 6
+
+title = "Zona da Mata mineira"
+
+[output]
+paper = "a4"
+data = false
+
+[[units]]
+municipality = "Juiz de Fora"
+uf = "MG"
+
+[[units]]
+municipality = "Viçosa"
+uf = "MG"
+
+[[units]]
+municipality = "Muriaé"
+uf = "MG"
+
+[themes]
+location = true
+land-cover = { years = "last", transitions = false }
+slope = true
+soils = true
+hydrography = true
+car = true
