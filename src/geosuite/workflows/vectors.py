@@ -43,8 +43,8 @@ from geosuite.adapters.features import FeatureClient
 from geosuite.adapters.http import HttpClient, RetryPolicy
 from geosuite.adapters.ibge.localidades import IbgeLocalidades
 from geosuite.adapters.ibge.malhas import IbgeMalhas, MeshQuality
-from geosuite.analyses.drainage import DrainageAnalysis, DrainagePieces
-from geosuite.analyses.vectors import ClassPieces, VectorThemeAnalysis
+from geosuite.analyses.drainage import DrainageAnalysis, DrainageOutcome, DrainagePieces
+from geosuite.analyses.vectors import ClassPieces, VectorOutcome, VectorThemeAnalysis
 from geosuite.config import Settings
 from geosuite.core.crs import SIRGAS2000_GEOGRAPHIC, crs_label
 from geosuite.core.overlay import project_all
@@ -179,6 +179,29 @@ class VectorThemeService:
         self._features = features
         self._states = StateContext(context)
 
+    def measure(self, aoi: AOI, theme: VectorTheme) -> VectorOutcome:
+        """Read a polygon theme around ``aoi`` and measure its classes, without drawing.
+
+        Raises:
+            DataSourceError: If a feature service fails.
+        """
+        return VectorThemeAnalysis(self._features, theme).run(aoi)
+
+    def measure_drainage(
+        self, aoi: AOI, theme: DrainageTheme, network: DrainageNetwork | None = None
+    ) -> DrainageOutcome:
+        """Read the drainage network around ``aoi`` and measure it, without drawing.
+
+        Args:
+            aoi: The unit and its boundary.
+            theme: The drainage theme.
+            network: BHO network to read; ``None`` chooses by the area of the unit.
+
+        Raises:
+            DataSourceError: If a feature service fails.
+        """
+        return DrainageAnalysis(self._features, theme, network).run(aoi)
+
     def build(
         self, aoi: AOI, theme: VectorTheme, options: VectorReportOptions | None = None
     ) -> VectorReport:
@@ -187,8 +210,17 @@ class VectorThemeService:
         Raises:
             DataSourceError: If a feature service fails.
         """
+        return self.draw(aoi, theme, self.measure(aoi, theme), options)
+
+    def draw(
+        self,
+        aoi: AOI,
+        theme: VectorTheme,
+        outcome: VectorOutcome,
+        options: VectorReportOptions | None = None,
+    ) -> VectorReport:
+        """Draw the map and summary pages of a polygon theme measured by :meth:`measure`."""
         options = options or VectorReportOptions()
-        outcome = VectorThemeAnalysis(self._features, theme).run(aoi)
         result = outcome.result
         page = self._page(aoi, options, theme.data_label, theme.source, result.provenance)
         sheet = MapSheet(options.paper, style=IEF_TR, lang=options.lang)
@@ -256,8 +288,22 @@ class VectorThemeService:
             DataSourceError: If a feature service fails.
         """
         options = options or VectorReportOptions()
-        analysis = DrainageAnalysis(self._features, theme, options.network)
-        outcome = analysis.run(aoi)
+        outcome = self.measure_drainage(aoi, theme, options.network)
+        return self.draw_drainage(aoi, theme, outcome, options)
+
+    def draw_drainage(
+        self,
+        aoi: AOI,
+        theme: DrainageTheme,
+        outcome: DrainageOutcome,
+        options: VectorReportOptions | None = None,
+    ) -> DrainageReport:
+        """Draw the pages of a drainage network measured by :meth:`measure_drainage`.
+
+        ``options.network`` says whether the network was asked for (``None``:
+        chosen by area), which the notes of the summary mention.
+        """
+        options = options or VectorReportOptions()
         result = outcome.result
         network = DrainageNetwork(result.network)
         source = theme.source(network)
@@ -434,14 +480,21 @@ def _has_pieces(report: AnyVectorReport) -> bool:
 
 
 def output_paths(  # noqa: PLR0913 - one switch per kind of file
-    report: AnyVectorReport, pdf: Path, *, png: bool, json: bool, csv: bool, gpkg: bool
+    report: AnyVectorReport,
+    pdf: Path,
+    *,
+    png: bool,
+    json: bool,
+    csv: bool,
+    gpkg: bool,
+    document: bool = True,
 ) -> list[Path]:
     """Return the files :func:`export_vector_report` writes, the PDF first.
 
     PNGs are named after the PDF and the page (``<name>_mapa.png``,
     ``<name>_resumo.png``); the GeoPackage is left out when nothing was cut.
     """
-    paths = [pdf.with_suffix(".pdf")]
+    paths = [pdf.with_suffix(".pdf")] if document else []
     if png:
         paths += [_png_path(pdf, name) for name in report.page_names]
     if json:
@@ -465,6 +518,7 @@ def export_vector_report(  # noqa: PLR0913 - one switch per kind of file
     json: bool = True,
     csv: bool = True,
     gpkg: bool = True,
+    document: bool = True,
 ) -> list[Path]:
     """Write the report: one PDF with both pages and, next to it, PNG, JSON, CSV and GeoPackage.
 
@@ -476,6 +530,7 @@ def export_vector_report(  # noqa: PLR0913 - one switch per kind of file
         json: Also write the result.
         csv: Also write the area of each class (the length of each order for drainage).
         gpkg: Also write the pieces cut to the unit (skipped when there is none).
+        document: Write the PDF; ``False`` writes only the other files.
 
     Returns:
         The paths written, in the order of :func:`output_paths`.
@@ -490,7 +545,9 @@ def export_vector_report(  # noqa: PLR0913 - one switch per kind of file
         subject=report.aoi.label,
         creator=f"geosuite {__version__}",
     )
-    written = [write_pdf(list(report.pages), pdf.with_suffix(".pdf"), metadata=metadata)]
+    written: list[Path] = []
+    if document:
+        written.append(write_pdf(list(report.pages), pdf.with_suffix(".pdf"), metadata=metadata))
     if png:
         for figure, name in zip(report.pages, report.page_names, strict=True):
             written.append(write_png(figure, _png_path(pdf, name)))

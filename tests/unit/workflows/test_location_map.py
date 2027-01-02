@@ -263,6 +263,17 @@ def test_export_pdf_only(service: LocationMapService, juiz_de_fora: AOI, tmp_pat
     assert sorted(path.name for path in tmp_path.iterdir()) == ["jf.pdf"]
 
 
+def test_export_without_the_pdf(
+    service: LocationMapService, juiz_de_fora: AOI, tmp_path: Path
+) -> None:
+    result = service.build(juiz_de_fora, A4)
+    pdf = tmp_path / "localizacao.pdf"
+    written = export_location_map(result, pdf, png=False, document=False)
+    assert [path.name for path in written] == ["localizacao.json"]
+    assert written == output_paths(pdf, png=False, json=True, kmz=False, document=False)
+    assert not pdf.exists()
+
+
 def test_open_location_service_wires_the_ibge_adapters(tmp_path: Path) -> None:
     settings = load_settings(cache_dir=tmp_path / "cache", http_retries=0)
     with open_location_service(settings, quality=MeshQuality.INTERMEDIARIA) as service:

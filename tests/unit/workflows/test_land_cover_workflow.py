@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import re
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -235,6 +236,44 @@ def test_export_only_the_pdf(
     written = export_land_cover(report, tmp_path / "jf.pdf", png=False, json=False, csv=False)
     assert [path.name for path in written] == ["jf.pdf"]
     assert output_paths(report, tmp_path / "jf.pdf", png=False, json=False, csv=False) == written
+
+
+def test_prefetch_asks_for_the_grid_of_every_map(
+    gateway: FakeEarthEngineGateway, juiz_de_fora: AOI
+) -> None:
+    service = service_on(gateway)
+    result = service.analyse(juiz_de_fora, YEARS)
+    measured = len(gateway.calls)
+    service.prefetch(juiz_de_fora, result, replace(A4, maps=False))
+    assert len(gateway.calls) == measured
+    service.prefetch(juiz_de_fora, result, A4)
+    service.prefetch(juiz_de_fora, result)
+    report = service.draw(juiz_de_fora, result, A4)
+    pixels = gateway.calls[measured:]
+    assert [call.method for call in pixels] == ["class_pixels"] * 6
+    assert [call.bands for call in pixels[:2]] == [
+        ("classification_1985",),
+        ("classification_2025",),
+    ]
+    assert [call.grid for call in pixels[:2]] == [call.grid for call in pixels[4:]]
+    assert pixels[2].grid != pixels[4].grid  # A3 by default
+    assert report.result == result
+    assert report.page_names == ("1985", "2025", "resumo")
+
+
+def test_export_without_the_pdf(
+    gateway: FakeEarthEngineGateway, juiz_de_fora: AOI, tmp_path: Path
+) -> None:
+    report = service_on(gateway).build(juiz_de_fora, replace(A4, maps=False))
+    pdf = tmp_path / "uso_solo.pdf"
+    written = export_land_cover(report, pdf, document=False)
+    assert [path.name for path in written] == [
+        "uso_solo_resumo.png",
+        "uso_solo.json",
+        "uso_solo.csv",
+    ]
+    assert written == output_paths(report, pdf, png=True, json=True, csv=True, document=False)
+    assert not pdf.exists()
 
 
 def test_area_rows_in_english(gateway: FakeEarthEngineGateway, juiz_de_fora: AOI) -> None:

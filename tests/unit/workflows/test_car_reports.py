@@ -189,6 +189,29 @@ def test_a_dossier_without_properties_has_no_geopackage(
     assert "no property to write" in caplog.text
 
 
+def test_measure_then_draw_a_property_and_a_dossier(tmp_path: Path) -> None:
+    service = demo_service()
+    measure = service.measure_property(DEMO_CODE)
+    assert measure.aoi.unit.code == DEMO_CODE
+    assert measure.aoi.provenance == measure.read.provenance
+    assert measure.aoi.geometry.equals(measure.outcome.pieces.perimeter)
+    report = service.draw_property(measure, OPTIONS)
+    assert report.result == measure.outcome.result
+    assert report.aoi == measure.aoi
+    aoi = AOI(unit=BURITIZEIRO, geometry=box(*TOWN), provenance=MESH)
+    measured = service.measure_municipality(aoi)
+    assert measured.outcome.result.count == 6
+    dossier = service.draw_municipality(aoi, measured, OPTIONS)
+    assert dossier.result == measured.outcome.result
+    pdf = tmp_path / "car.pdf"
+    written = export_car_report(dossier, pdf, png=False, gpkg=False, document=False)
+    assert [path.name for path in written] == ["car.json", "car.csv"]
+    assert written == output_paths(
+        dossier, pdf, png=False, json=True, csv=True, gpkg=False, document=False
+    )
+    assert not pdf.exists()
+
+
 def test_a_dossier_needs_a_registry_and_a_municipality() -> None:
     aoi = AOI(unit=BURITIZEIRO, geometry=box(*TOWN))
     with pytest.raises(ConfigurationError, match="not a property zip"):
@@ -196,6 +219,8 @@ def test_a_dossier_needs_a_registry_and_a_municipality() -> None:
     custom = AOI(unit=CustomArea(name="Gleba"), geometry=box(*TOWN))
     with pytest.raises(ValueError, match="made for a municipality"):
         demo_service().build_municipality(custom)
+    with pytest.raises(ConfigurationError, match="not a property zip"):
+        demo_service(registry=False).measure_municipality(aoi)
 
 
 def test_default_file_names_follow_the_language() -> None:

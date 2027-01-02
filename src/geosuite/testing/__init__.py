@@ -74,13 +74,17 @@ type Patches = Sequence[tuple[float, float]]
 
 @dataclass(frozen=True, slots=True)
 class GatewayCall:
-    """One call received by the fake: the method, the bands, the region's bounds and the recipe."""
+    """One call received by the fake: the method, the bands, the region's bounds and the recipe.
+
+    ``grid`` is the grid of a pixel request (``class_pixels``, ``layer_pixels``).
+    """
 
     method: str
     bands: tuple[str, ...]
     bounds: tuple[float, float, float, float]
     label: str = ""
     layer: str = ""
+    grid: PixelGrid | None = None
 
 
 def surface_name(source: Source) -> str:
@@ -128,11 +132,18 @@ class FakeEarthEngineGateway:
     surfaces: Mapping[str, Patches] = field(default_factory=dict)
     scenes: Mapping[int, tuple[int, int]] = field(default_factory=dict)
 
-    def _record(
-        self, method: str, bands: Sequence[str], region: Polygonal, label: str, layer: str = ""
+    def _record(  # noqa: PLR0913 - every field of the call
+        self,
+        method: str,
+        bands: Sequence[str],
+        region: Polygonal,
+        label: str,
+        layer: str = "",
+        *,
+        grid: PixelGrid | None = None,
     ) -> None:
         bounds = tuple(float(value) for value in region.bounds)
-        self.calls.append(GatewayCall(method, tuple(bands), bounds, label, layer))  # type: ignore[arg-type]
+        self.calls.append(GatewayCall(method, tuple(bands), bounds, label, layer, grid))  # type: ignore[arg-type]
         if self.error is not None:
             raise self.error
 
@@ -162,7 +173,7 @@ class FakeEarthEngineGateway:
     ) -> NDArray[np.uint8]:
         """Stripes of the band's classes, as wide as their area shares, 0 outside ``region``."""
         del asset_id
-        self._record("class_pixels", [band], region, label)
+        self._record("class_pixels", [band], region, label, grid=grid)
         return _stripes(self.areas.get(band, {}), region, grid)
 
     def value_areas(self, layer: Layer, region: Polygonal, *, label: str = "") -> dict[int, float]:
@@ -188,7 +199,7 @@ class FakeEarthEngineGateway:
         self, layer: Layer, region: Polygonal, grid: PixelGrid, *, label: str = ""
     ) -> NDArray[np.uint8]:
         """Stripes of the layer's values, as wide as their area shares, 0 outside ``region``."""
-        self._record("layer_pixels", layer.bands, region, label, layer.key())
+        self._record("layer_pixels", layer.bands, region, label, layer.key(), grid=grid)
         return _stripes(self._value_areas(layer), region, grid)
 
     def monthly_scenes(  # noqa: PLR0913 - mirrors the port

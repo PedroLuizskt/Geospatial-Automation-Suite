@@ -164,6 +164,27 @@ def test_drainage_report_chooses_the_network(juiz_de_fora: AOI) -> None:
     assert "Rede 50k pedida com --network." in page_texts(coarse.pages[1])
 
 
+def test_measure_then_draw_is_build(juiz_de_fora: AOI, tmp_path: Path) -> None:
+    features = demo_features(juiz_de_fora.geometry.bounds)
+    service = service_on(features)
+    outcome = service.measure(juiz_de_fora, SOILS)
+    report = service.draw(juiz_de_fora, SOILS, outcome, A4)
+    assert report.result == outcome.result
+    assert report.pieces is outcome.pieces
+    assert report.result.classes == polygon_report(juiz_de_fora, SOILS).result.classes
+    network = service.measure_drainage(juiz_de_fora, HYDROGRAPHY, DrainageNetwork.COARSE)
+    assert network.result.network == "50k"
+    drawn = service.draw_drainage(juiz_de_fora, HYDROGRAPHY, network)
+    assert drawn.result == network.result
+    pdf = tmp_path / "solos.pdf"
+    written = export_vector_report(report, pdf, png=False, document=False)
+    assert [path.name for path in written] == ["solos.json", "solos.csv", "solos.gpkg"]
+    assert written == output_paths(
+        report, pdf, png=False, json=True, csv=True, gpkg=True, document=False
+    )
+    assert not pdf.exists()
+
+
 def test_csv_rows_and_layers(juiz_de_fora: AOI) -> None:
     report = polygon_report(juiz_de_fora, VEGETATION)
     header, rows = csv_rows(report)
