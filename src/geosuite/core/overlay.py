@@ -8,6 +8,12 @@ them, which is most of the work saved), and only those that cross its
 boundary are cut. Invalid inputs, common in large published polygons, are
 repaired first.
 
+What is prepared is a private copy of the region, never the caller's
+geometry: GEOS builds the indexes of a prepared geometry lazily, on the
+first predicates, and that is not thread-safe. The dossier clips several
+themes against the same boundary at the same time, and one shared prepared
+boundary crashes the process.
+
 Pieces are measured with the methods of :mod:`geosuite.core.geometry`: areas
 in SIRGAS 2000 / Brazil Albers (EPSG:10857, the projection of the IBGE
 official areas) and lengths on the ellipsoid.
@@ -60,6 +66,8 @@ def clip_to(geometries: Sequence[BaseGeometry], region: BaseGeometry) -> list[Ba
         One entry per input, in order: the geometry itself when it lies
         strictly inside ``region``, its intersection when it crosses the
         boundary, ``None`` when it misses ``region`` or only touches it.
+        ``region`` itself is left as it was (not prepared), so threads can
+        share it.
     """
     if not geometries:
         return []
@@ -67,16 +75,17 @@ def clip_to(geometries: Sequence[BaseGeometry], region: BaseGeometry) -> list[Ba
     invalid = ~shapely.is_valid(array)
     if invalid.any():
         array[invalid] = shapely.make_valid(array[invalid])
-    shapely.prepare(region)
-    hits = np.asarray(shapely.intersects(region, array), dtype=bool)
+    mask = shapely.from_wkb(shapely.to_wkb(region))  # exact copy, owned by this call
+    shapely.prepare(mask)
+    hits = np.asarray(shapely.intersects(mask, array), dtype=bool)
     inside = np.zeros(len(array), dtype=bool)
     if hits.any():
-        inside[hits] = shapely.contains_properly(region, array[hits])
+        inside[hits] = shapely.contains_properly(mask, array[hits])
     result = np.full(len(array), None, dtype=object)
     result[inside] = array[inside]
     crossing = hits & ~inside
     if crossing.any():
-        result[crossing] = shapely.intersection(array[crossing], region)
+        result[crossing] = shapely.intersection(array[crossing], mask)
     return [None if piece is None or piece.is_empty else piece for piece in result]
 
 

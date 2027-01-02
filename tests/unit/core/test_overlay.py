@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
+from typing import Final
+
 import pytest
+import shapely
 from shapely.geometry import (
     GeometryCollection,
     LineString,
@@ -23,6 +28,38 @@ from geosuite.core.overlay import (
 )
 
 REGION = box(0, 0, 10, 10)
+RACE: Final = """
+import threading
+
+import numpy as np
+import shapely
+
+from geosuite.core.overlay import clip_to
+
+rng = np.random.default_rng(7)
+points = list(shapely.points(rng.uniform(-1.4, 1.4, (500, 2))))
+for _ in range(20):
+    angles = np.sort(rng.uniform(0, 2 * np.pi, 2000))
+    radius = 1 + 0.3 * rng.uniform(size=angles.size)
+    region = shapely.Polygon(np.column_stack([radius * np.cos(angles), radius * np.sin(angles)]))
+    start = threading.Barrier(8)
+
+    def clip() -> None:
+        start.wait()
+        clip_to(points, region)
+
+    threads = [threading.Thread(target=clip) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+"""
+"""Eight threads clipping against one fresh boundary, twenty times.
+
+With the boundary itself prepared, the threads race to build its GEOS indexes
+and the process dies (double free on Linux, access violation on Windows), so
+the race runs in a child process.
+"""
 
 
 def test_clip_keeps_inner_features_whole_and_cuts_the_crossing_ones() -> None:
@@ -96,3 +133,20 @@ def test_geodesic_lengths_and_projection() -> None:
     (projected,) = project_all([Point(-45, 0)], "EPSG:31983")
     assert projected.bounds[0] == pytest.approx(500_000)
     assert project_all([], "EPSG:31983") == []
+
+
+def test_clip_leaves_the_region_unprepared() -> None:
+    region = box(0, 0, 10, 10)
+    clip_to([box(5, 5, 15, 15)], region)
+    assert not shapely.is_prepared(region)
+
+
+def test_threads_can_clip_against_one_region() -> None:
+    child = subprocess.run(  # noqa: S603 - the running interpreter and a constant script
+        [sys.executable, "-X", "faulthandler", "-c", RACE],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert child.returncode == 0, child.stderr[:3000]
