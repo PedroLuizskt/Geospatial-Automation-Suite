@@ -1,0 +1,48 @@
+# Territorial dossier of Juiz de Fora (MG): every theme of geosuite in one PDF.
+#
+#   geosuite dossier examples/jobs/municipio_juiz_de_fora.toml
+#   geosuite dossier examples/jobs/municipio_juiz_de_fora.toml --check    (plan only)
+#
+# Writes outputs/mg-3136702-juiz-de-fora_dossie.pdf, its manifest (.json) beside
+# it and the data of each theme (JSON, CSV, GeoPackage) in
+# outputs/mg-3136702-juiz-de-fora_dossie/. The Earth Engine themes need
+# GEOSUITE_EE_PROJECT (see .env.example). Paths are relative to the folder
+# geosuite runs in.
+
+title = "Dossiê territorial de Juiz de Fora"
+
+[output]
+folder = "outputs"
+paper = "a3"          # a4, a3, a2, a1 or ief-tr
+basemap = "esri"      # esri, osm or none
+lang = "pt"           # pt or en
+data = true           # JSON, CSV and GeoPackage of each theme beside the PDF
+png = false           # one PNG per page in the same folder
+
+[run]
+workers = 4           # themes measured at the same time; pages are drawn one by one
+strict = false        # true stops at the first theme that fails
+quality = "maxima"    # detail of the IBGE boundary: minima, intermediaria or maxima
+
+[[units]]
+municipality = "Juiz de Fora"
+uf = "MG"
+
+[themes]
+location = true
+land-cover = { years = "default", transitions = true, maps = true }
+slope = true
+soil-texture = true
+soil-carbon = true
+precipitation = { period = "1991-2020" }
+surface-temperature = true
+ndvi = true
+evi = true
+forest-type = true
+tree-proximate-people = true
+soils = true
+geomorphology = true
+vegetation = true
+biomes = true
+hydrography = true            # network = "5k" or "50k"; chosen by area when absent
+car = { source = "wfs" }      # or "parquet" (needs the parquet extra)
